@@ -2,7 +2,7 @@ import {makeExplore} from './explore.js';
 let CTX=null;
 
 let CW=196, CH=120, GX=22, RH=164, CG=124, RG=14, SPI=30, MAXUP=5, MAXDOWN=3;
-const S={contacts:new Map(),hiddenContacts:new Map(),people:new Map(),unions:new Map(),loaded:{p:false,u:false},focus:null,sel:null,scale:innerWidth<600?0.8:1,view:(()=>{try{return localStorage.getItem('gft-view')||'centered';}catch(e){return 'centered';}})(),colorBy:(()=>{try{return localStorage.getItem('gft-color')||'relation';}catch(e){return 'relation';}})(),
+const S={unfold:new Set(),contacts:new Map(),hiddenContacts:new Map(),people:new Map(),unions:new Map(),loaded:{p:false,u:false},focus:null,sel:null,scale:innerWidth<600?0.8:1,view:(()=>{try{return localStorage.getItem('gft-view')||'centered';}catch(e){return 'centered';}})(),colorBy:(()=>{try{return localStorage.getItem('gft-color')||'relation';}catch(e){return 'relation';}})(),
   side:(()=>{try{return localStorage.getItem('gft-side')||'father';}catch(e){return 'father';}})(),
   cousins:(()=>{try{return +(localStorage.getItem('gft-cousins')??1);}catch(e){return 1;}})(),tab:'person',editing:null,
   db:null,user:null,assets:null,downloads:null,isOwner:false,uid:null,canWrite:null,suggest:[],mine:null,names:{}};
@@ -121,24 +121,28 @@ function ancMap(id){const m=new Map([[id,0]]);const q=[id];while(q.length){const
 const G=(id,m,f,n)=>{const g=P(id)?.g;return g==='m'?m:g==='f'?f:n;};
 const ord=n=>n+(['th','st','nd','rd'][(n%100>10&&n%100<14)?0:n%10]||'th');
 function greats(n){return n<=0?'':n===1?'great-':n+'× great-';}
+// half-blood: the two lines meet at only one of a couple (the children below the shared ancestor share just one parent)
+function isHalf(F,Pid,AF,AP,c,df,dp){if(df===0||dp===0)return false;
+  const kidOn=(M,d,self)=>d===1?self:[...M.entries()].find(([x,dd])=>dd===d-1&&parentsOf(x).includes(c))?.[0];
+  const a=kidOn(AF,df,F),b=kidOn(AP,dp,Pid);if(!a||!b||a===b)return false;
+  const pa=parentsOf(a),pb=parentsOf(b);return pa.length===2&&pb.length===2&&pa.filter(x=>pb.includes(x)).length===1;}
 function bloodLabel(F,Pid,AF){
   const AP=ancMap(Pid);let best=null;
   for(const[c,dp]of AP){if(AF.has(c)){const df=AF.get(c);if(!best||df+dp<best.df+best.dp)best={c,df,dp};}}
-  if(!best)return null;const{df,dp}=best;
-  if(dp===0){if(df===1)return{l:G(Pid,'Father','Mother','Parent'),cat:0,r:1};
-    return{l:greats(df-2)+G(Pid,'grandfather','grandmother','grandparent'),cat:0,r:df};}
-  if(df===0){if(dp===1)return{l:G(Pid,'Son','Daughter','Child'),cat:3,r:1};
-    return{l:greats(dp-2)+G(Pid,'grandson','granddaughter','grandchild'),cat:3,r:dp};}
-  if(df===1&&dp===1){const a=parentsOf(F),b=parentsOf(Pid),sh=a.filter(x=>b.includes(x)).length;
-    const half=sh===1&&a.length===2&&b.length===2;return{l:(half?'Half-':'')+G(Pid,'brother','sister','sibling'),cat:1,r:1};}
-  if(df===1)return{l:(dp>=3?greats(dp-3)+'grand':'')+G(Pid,'nephew','niece','niece/nephew'),cat:5,r:dp};
-  if(dp===1)return{l:(df>=3?greats(df-3)+'grand-':'')+G(Pid,'uncle','aunt','aunt/uncle'),cat:4,r:df};
+  if(!best)return null;const{df,dp,c}=best;const half=isHalf(F,Pid,AF,AP,c,df,dp);const H=half?'half-':'';
+  if(dp===0){if(df===1)return{l:G(Pid,'Father','Mother','Parent'),cat:0,r:1,tier:'direct'};
+    return{l:greats(df-2)+G(Pid,'grandfather','grandmother','grandparent'),cat:0,r:df,tier:'direct'};}
+  if(df===0){if(dp===1)return{l:G(Pid,'Son','Daughter','Child'),cat:3,r:1,tier:'direct'};
+    return{l:greats(dp-2)+G(Pid,'grandson','granddaughter','grandchild'),cat:3,r:dp,tier:'direct'};}
+  if(df===1&&dp===1)return{l:H+G(Pid,'brother','sister','sibling'),cat:1,r:1,tier:'direct',half};
+  if(df===1)return{l:H+(dp>=3?greats(dp-3)+'grand':'')+G(Pid,'nephew','niece','niece/nephew'),cat:5,r:dp,tier:'near',half};
+  if(dp===1)return{l:H+(df>=3?greats(df-3)+'grand-':'')+G(Pid,'uncle','aunt','aunt/uncle'),cat:4,r:df,tier:'near',half};
   const n=Math.min(df,dp)-1,rm=Math.abs(df-dp);
-  return{l:ord(n)+' cousin'+(rm?(' '+(rm===1?'once':rm===2?'twice':rm+' times')+' removed'):''),cat:6,r:df+dp};
+  return{l:H+ord(n)+' cousin'+(rm?(' '+(rm===1?'once':rm===2?'twice':rm+' times')+' removed'):''),cat:6,r:df+dp,tier:n===1?'c1':n===2?'c2':'c3',half};
 }
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 function relation(F,Pid,AF){
-  if(F===Pid)return{l:'Centered here',cat:-1,r:0};
+  if(F===Pid)return{l:'Centered here',cat:-1,r:0,tier:'direct'};
   const b=bloodLabel(F,Pid,AF);if(b)return{...b,l:cap(b.l)};
   const fu=unionsOf(F).find(u=>other(u,F)===Pid);
   if(fu){const w=G(Pid,'husband','wife','spouse');const pre={divorced:'Ex-',ended:'Former '}[fu.status]||'';
@@ -244,16 +248,29 @@ function genMap(){const ids=[...S.people.keys()],g=new Map(ids.map(i=>[i,0]));
       if(v!==g.get(id)){g.set(id,v);ch=true;}}
     if(!ch)break;}
   return g;}
-function layoutWhole(F){const g=genMap();const home=P(CTX?.myPersonId)?CTX.myPersonId:F;
+/* Folding: in the whole-family view, the descendants of distant relatives (2nd cousins and beyond) and of
+   families who married in start folded into a "+N more" tag. Anyone married to a shown person stays shown. */
+function foldPlan(){const NEAR=new Set(['direct','near','c1']);const T=new Map([...S.people.keys()].map(id=>[id,rel(id).tier]));
+  const descOf=id=>{const out=new Set();const q=[id];while(q.length){const c=q.shift();for(const k of childrenOf(c))if(!out.has(k)){out.add(k);q.push(k);}}return out;};
+  const cand=new Map();
+  for(const id of S.people.keys()){if(NEAR.has(T.get(id))||!childrenOf(id).length)continue;const d=descOf(id);if([...d].some(x=>NEAR.has(T.get(x))))continue;cand.set(id,d);}
+  for(const[id,d]of [...cand])for(const x of d)if(x!==id)cand.delete(x);
+  const folded=new Map([...cand].filter(([id])=>!S.unfold.has(id)));
+  const hidden=new Set();for(const d of folded.values())d.forEach(x=>hidden.add(x));
+  let ch=true;while(ch){ch=false;for(const x of [...hidden])if(spousesOf(x).some(sp=>!hidden.has(sp))){hidden.delete(x);ch=true;}}
+  ch=true;while(ch){ch=false;for(const id of S.people.keys()){if(hidden.has(id)||folded.has(id))continue;const sp=spousesOf(id);
+    if(!sp.length||!sp.every(x=>hidden.has(x)))continue;if(parentsOf(id).some(p=>!hidden.has(p))||childrenOf(id).some(k=>!hidden.has(k)))continue;hidden.add(id);ch=true;}}
+  return{folded:[...folded].map(([id,d])=>({id,n:[...d].filter(x=>hidden.has(x)).length})).filter(f=>f.n>0),open:[...cand.keys()].filter(id=>S.unfold.has(id)),hidden};}
+function layoutWhole(F){const g=genMap();const home=P(CTX?.myPersonId)?CTX.myPersonId:F;const FP=foldPlan();const vis=id=>!FP.hidden.has(id);
   const anc=[...ancMap(home).keys()].filter(a=>P(a)&&!parentsOf(a).length);
   const roots=[...new Set([...anc.sort((a,b)=>g.get(a)-g.get(b)),
-    ...[...S.people.keys()].filter(i=>!parentsOf(i).length).sort((a,b)=>g.get(a)-g.get(b)||byBirth(a,b)),...S.people.keys()])];
+    ...[...S.people.keys()].filter(i=>!parentsOf(i).filter(vis).length).sort((a,b)=>g.get(a)-g.get(b)||byBirth(a,b)),...S.people.keys()])].filter(vis);
   const ord=(id,s)=>unionsOf(id).find(u=>other(u,id)===s)?.order||0;
   const R=tidyH(roots,
-    (id,placed)=>[id,...spousesOf(id).filter(s=>s!==id&&!placed.has(s)).sort((a,b)=>ord(id,a)-ord(id,b))].filter((x,i,a)=>a.indexOf(x)===i),
-    blk=>kidsByMarriage(blk),
+    (id,placed)=>[id,...spousesOf(id).filter(s=>s!==id&&vis(s)&&!placed.has(s)).sort((a,b)=>ord(id,a)-ord(id,b))].filter((x,i,a)=>a.indexOf(x)===i),
+    blk=>kidsByMarriage(blk).filter(vis),
     id=>g.get(id));
-  return finishH(R,id=>g.get(id),c=>c);}
+  const out=finishH(R,id=>g.get(id),c=>c);out.fold=FP;return out;}
 function layoutPedigree(F){const depth=new Map([[F,0]]);
   const R=tidyH([F],id=>[id],blk=>{const ps=parentsOf(blk[0]).filter(p=>P(p));const d=depth.get(blk[0])+1;
       if(d>6)return[];ps.forEach(p=>{if(!depth.has(p))depth.set(p,d);});return ps;},id=>depth.get(id));
@@ -281,6 +298,18 @@ function layoutBranch(F,side=S.side,n=S.cousins){const inc=branchSet(F,side,n);c
     blk=>kidsByMarriage(blk).filter(k=>inc.has(k)),id=>g.get(id));
   return finishH(R,id=>g.get(id),c=>c);}
 const COUSIN_LABEL={0:'Direct line and siblings',1:'Up to first cousins',2:'Up to second cousins',3:'Up to third cousins',4:'Up to fourth cousins',9:'Everyone on this side'};
+
+// turn a right-angled line into one with soft rounded corners
+function roundPath(d,r=14){const pts=[];let x=0,y=0;for(const sg of d.match(/[MHV][^MHV]*/g)){const v=sg.slice(1).trim().split(/[\s,]+/).map(Number);
+    if(sg[0]==='M'){x=v[0];y=v[1];}else if(sg[0]==='H')x=v[0];else y=v[0];const l=pts[pts.length-1];if(!l||l[0]!==x||l[1]!==y)pts.push([x,y]);}
+  const keep=[pts[0]];for(let i=1;i<pts.length-1;i++){const a=keep[keep.length-1],b=pts[i],c=pts[i+1];if(!((a[0]===b[0]&&b[0]===c[0])||(a[1]===b[1]&&b[1]===c[1])))keep.push(b);}
+  if(pts.length>1)keep.push(pts[pts.length-1]);
+  let o=`M${keep[0][0]} ${keep[0][1]}`;
+  for(let i=1;i<keep.length-1;i++){const p0=keep[i-1],p1=keep[i],p2=keep[i+1];const d1=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]),d2=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]);const rr=Math.min(r,d1/2,d2/2);
+    o+=` L${p1[0]+(p0[0]-p1[0])/d1*rr} ${p1[1]+(p0[1]-p1[1])/d1*rr} Q${p1[0]} ${p1[1]} ${p1[0]+(p2[0]-p1[0])/d2*rr} ${p1[1]+(p2[1]-p1[1])/d2*rr}`;}
+  const e=keep[keep.length-1];return keep.length>1?o+` L${e[0]} ${e[1]}`:o;}
+const TIER_RANK=['direct','near','c1','c2','c3'];
+const bestTier=ids=>ids.map(id=>rel(id).tier).filter(Boolean).sort((a,b)=>TIER_RANK.indexOf(a)-TIER_RANK.indexOf(b))[0]||'married';
 
 /* ---------- connecting lines ----------
    Every couple gets its own bracket with a dot on it (the marriage); children hang from that dot on a line of
@@ -347,36 +376,52 @@ let L=null, AF=null;
 function rel(id){return relation(S.focus,id,AF);}
 function renderTree(scroll){
   const canvas=$('canvas'),svg=$('links');
-  canvas.querySelectorAll('.card,.gen-label,.xlink').forEach(e=>e.remove());
+  canvas.querySelectorAll('.card,.gen-label,.gen-band,.xlink').forEach(e=>e.remove());
   if(!S.focus||!P(S.focus)){return;}
   AF=ancMap(S.focus);L=S.view==='branch'?layoutBranch(S.focus):S.view==='whole'?layoutWhole(S.focus):S.view==='pedigree'?layoutPedigree(S.focus):layout(S.focus);
   canvas.style.width=L.w+'px';canvas.style.height=L.h+'px';svg.setAttribute('width',L.w);svg.setAttribute('height',L.h);
   svg.replaceChildren();
   const NS='http://www.w3.org/2000/svg';const dots=[],tags=[];const pth=(d,cls,data)=>{for(const hit of [false,true]){const e=document.createElementNS(NS,'path');e.setAttribute('d',d);const c=hit?'hit':cls;if(c)e.setAttribute('class',c);if(data)for(const[k,v]of Object.entries(data))e.dataset[k]=v;svg.append(e);}};
+  const CLx=S.colorBy==='line'?classify(S.focus):null;
   for(const sh of linkShapes(L)){
     if(sh.dot){const c=document.createElementNS(NS,'circle');c.setAttribute('cx',sh.x);c.setAttribute('cy',sh.y);c.setAttribute('r',5);c.setAttribute('class','udot'+(sh.ex?' ex':''));for(const[k,v]of Object.entries(sh.data))c.dataset[k]=v;dots.push(c);}
     else if(sh.tag){const b=h('button',{class:'xlink '+sh.align,style:`left:${sh.x}px;top:${sh.y}px`,title:sh.title,'aria-label':sh.title,text:sh.text,
         onclick:e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();ex().openGroup(sh.group,r.left+r.width/2,r.bottom);}});tags.push(b);}
-    else pth(sh.d,sh.cls,sh.data);}
-  dots.forEach(c=>svg.append(c));
+    else{const who=sh.data.k?[sh.data.k]:[sh.data.a,sh.data.b];const ln=sh.data.k?CLx?.map.get(sh.data.k)?.line:null;
+      pth(roundPath(sh.d),sh.cls+' tc-'+bestTier(who)+(ln!=null&&ln>=0?' lnc-'+(ln%5):''),sh.data);}}
+  dots.forEach(c=>{c.classList.add('tc-'+bestTier([c.dataset.a,c.dataset.b]));svg.append(c);});
+  // folded branches
+  if(L.fold){const seen=new Set();
+    for(const f of L.fold.folded){const n=L.nodes.get(f.id);if(!n)continue;const key=[f.id,...spousesOf(f.id)].sort().join('|');if(seen.has(key))continue;seen.add(key);spousesOf(f.id).forEach(sp=>seen.add([sp,...spousesOf(sp)].sort().join('|')));
+      tags.push(h('button',{class:'xlink fold',style:`left:${n.x+CW+8}px;top:${n.y+CH/2}px`,title:`Show ${f.n} more ${f.n===1?'person':'people'} in ${firstName(f.id)}’s branch`,text:`+${f.n} more`,
+        onclick:e=>{e.stopPropagation();[f.id,...spousesOf(f.id)].forEach(x=>S.unfold.add(x));keepInView(f.id,()=>renderTree(false));}}));}
+    for(const id of L.fold.open){const n=L.nodes.get(id);if(!n||n.inlaw&&spousesOf(id).some(sp=>L.fold.open.includes(sp)&&!L.nodes.get(sp)?.inlaw))continue;
+      tags.push(h('button',{class:'xlink fold open',style:`left:${n.x+CW+8}px;top:${n.y+CH/2}px`,title:`Fold ${firstName(id)}’s branch`,text:'− Fold',
+        onclick:e=>{e.stopPropagation();[id,...spousesOf(id)].forEach(x=>S.unfold.delete(x));keepInView(id,()=>renderTree(false));}}));}}
   // generation labels
   const gname=k=>k===0?'Generation of '+firstName(S.focus):k<0?(['Parents','Grandparents','Great-grandparents','2× great-grandparents','3× great-grandparents','4× great-grandparents'][-k-1]||''):(['Children','Grandchildren','Great-grandchildren'][k-1]||'');
-  if(L.horiz){
-    for(const[x,c]of L.cols){
-      canvas.append(h('div',{class:'gen-label',style:`top:62px;left:${x}px`,text:S.view==='pedigree'?(c===0?firstName(S.focus):gname(c)):('Generation '+(c+1))}));}}
+  const bands=[];
+  if(L.horiz){const fn=L.nodes.get(S.focus);const fx=fn?fn.x-(fn.inlaw?SPI:0):null;const fc=fx!=null&&L.cols.has(fx)?L.cols.get(fx):null;
+    const heads=new Set([...L.nodes.values()].filter(n=>!n.inlaw).map(n=>n.x));
+    for(const[x,c]of L.cols){if(!heads.has(x))continue;const k=S.view==='pedigree'?c:(fc!=null?c-fc:null);
+      bands.push(h('div',{class:'gen-band'+(Math.abs(c)%2?' alt':''),style:`left:${x-CG/2}px;top:0;width:${CW+CG}px;height:${L.h}px`}));
+      canvas.append(h('div',{class:'gen-label pin-top',style:`top:62px;left:${x}px`,text:S.view==='pedigree'?(c===0?firstName(S.focus):gname(c)):(k!=null?(gname(k)||'Generation '+(c+1)):'Generation '+(c+1))}));}}
   const gens=L.horiz?new Set():new Set([...L.nodes.values()].map(n=>n.y));
-  for(const y of gens){const k=Math.round((y-L.y0)/RH);canvas.append(h('div',{class:'gen-label',style:`top:${y+CH/2-8}px;left:20px`,text:gname(k)}));}
+  for(const y of gens){const k=Math.round((y-L.y0)/RH);
+    bands.push(h('div',{class:'gen-band'+(Math.abs(k)%2?' alt':''),style:`left:0;top:${y-(RH-CH)/2}px;width:${L.w}px;height:${RH}px`}));
+    canvas.append(h('div',{class:'gen-label pin-left',style:`top:${y-(RH-CH)/2+6}px;left:16px`,text:gname(k)}));}
+  canvas.prepend(...bands);
   const CL=S.colorBy==='none'?null:classify(S.focus);canvas.className='cm-'+S.colorBy;renderLegend(CL?CL.slot.filter(([,n])=>[...L.nodes.keys()].some(id=>CL.map.get(id)?.line===n)):[]);
   for(const n of L.nodes.values()){const p=P(n.id);const r=rel(n.id);const ci=CL?.map.get(n.id)||{kind:'married',line:-1};
     const ph=portraitOf(p);
     const av=h('div',{class:'av',style:ph?`background-image:url("${blob(ph)}");background-position:${facePos(p,ph)}`:null},ph?'':(isUnknown(p)?'?':initials(p.name)));
-    const inlaw=n.id!==S.focus&&(ci.kind==='married'||n.inlaw||(!L.horiz&&[2,7,8].includes(r.cat)));
-    const card=h('button',{class:'card k-'+ci.kind+' ln-'+ci.line+(inlaw?' inlaw':'')+(n.id===S.focus?' focus':'')+(n.id===S.sel?' sel':'')+(isUnknown(p)?' unknown':''),style:`left:${n.x}px;top:${n.y}px`,
+    const inlaw=n.id!==S.focus&&!r.tier;
+    const card=h('button',{class:'card k-'+ci.kind+' ln-'+ci.line+' t-'+(r.tier||'married')+(r.half?' half':'')+(inlaw?' inlaw':'')+(n.id===S.focus?' focus':'')+(n.id===S.sel?' sel':'')+(isUnknown(p)?' unknown':''),style:`left:${n.x}px;top:${n.y}px`,
       'data-id':n.id,'aria-label':p.name+', '+r.l,onclick:()=>{if(S.sel===n.id&&n.id!==S.focus)setFocus(n.id);else select(n.id);}},
-      av,h('div',{class:'tx'},h('div',{class:'rel',text:r.l}),h('div',{class:'nm',text:cardName(p)}),p.aka?h('div',{class:'aka',text:'aka '+p.aka}):null,...cardDates(p).map(t=>h('div',{class:'dt',text:t}))));
+      av,r.half?h('span',{class:'half-b',title:'Half-blood relative: related through one shared parent or grandparent',text:'½'}):null,h('div',{class:'tx'},h('div',{class:'rel',text:r.l}),h('div',{class:'nm',text:cardName(p)}),p.aka?h('div',{class:'aka',text:'aka '+p.aka}):null,...cardDates(p).map(t=>h('div',{class:'dt',text:t}))));
     canvas.append(card);}
   tags.forEach(b=>canvas.append(b));
-  applyScale();highlightPath();ex().rendered();
+  applyScale();highlightPath();ex().rendered();applySpot();pinLabels();
   $('centered').replaceChildren('Centered on ',h('b',{text:P(S.focus).name}),' · click a person, then click again to re-center');
   if(scroll)centerOnFocus();
 }
@@ -408,7 +453,7 @@ export function printTree(mode,size,famName,paper,opts){const big=paper==='tablo
   }catch(e){[CW,CH,GX,RH,CG,RG,SPI]=save;throw e;}
   const W=PL.w,H=PL.h;let out=[];
   const line=(d,ex)=>out.push(`<path d="${d}" fill="none" stroke="#C9B48F" stroke-width="1.2"${ex?' stroke-dasharray="4 3"':''}/>`);
-  const dotsP=[];for(const sh of linkShapes(PL)){if(sh.tag){dotsP.push(`<text x="${sh.x}" y="${sh.y+3}" font-size="7.5" font-style="italic" fill="#86602F" text-anchor="${sh.align==='right'?'end':'start'}">${escX(sh.title)}</text>`);continue;}if(sh.dot)dotsP.push(`<circle cx="${sh.x}" cy="${sh.y}" r="3.5" fill="${sh.ex?'#FFFFFF':'#86602F'}" stroke="#86602F" stroke-width="1"/>`);else line(sh.d,(sh.cls||'').includes('ex'));}
+  const dotsP=[];for(const sh of linkShapes(PL)){if(sh.tag){dotsP.push(`<text x="${sh.x}" y="${sh.y+3}" font-size="7.5" font-style="italic" fill="#86602F" text-anchor="${sh.align==='right'?'end':'start'}">${escX(sh.title)}</text>`);continue;}if(sh.dot)dotsP.push(`<circle cx="${sh.x}" cy="${sh.y}" r="3.5" fill="${sh.ex?'#FFFFFF':'#86602F'}" stroke="#86602F" stroke-width="1"/>`);else line(roundPath(sh.d,8),(sh.cls||'').includes('ex'));}
   out.push(...dotsP);
   const CLp=S.colorBy==='none'?null:classify(F);const LC=['#86602F','#3D6A8C','#4E7D52','#A65A3A','#7B5C93'];
   for(const n of PL.nodes.values()){const p=P(n.id);const r=relation(F,n.id,ancMap(F));const ci=CLp?.map.get(n.id);
@@ -492,7 +537,7 @@ function renderLegend(slot){const el=$('legend');if(!el)return;
   sel.onchange=()=>{S.colorBy=sel.value;try{localStorage.setItem('gft-color',S.colorBy);}catch(e){}renderTree(false);};
   const item=(cls,label)=>h('div',{class:'lg-i'},h('span',{class:'lg-sw '+cls}),label);
   let rows=[];
-  if(S.colorBy==='relation')rows=[item('sw-direct','Immediate family and direct line: parents, grandparents, brothers, sisters, children'),item('sw-blood','Other blood relatives: aunts, uncles, cousins, nieces, nephews'),item('sw-married','Married into the family')];
+  if(S.colorBy==='relation')rows=[item('sw-t-direct','You, parents, grandparents, brothers, sisters, children'),item('sw-t-near','Aunts, uncles, nieces, nephews'),item('sw-t-c1','1st cousins'),item('sw-t-c2','2nd cousins'),item('sw-t-c3','3rd cousins and beyond'),item('sw-married','Married into the family'),h('div',{class:'lg-i'},h('span',{class:'lg-half',text:'½'}),'Half-blood: shares only one parent or grandparent')];
   else if(S.colorBy==='line'){rows=[item('sw-l0',firstName(S.focus)+'’s own family'),...slot.map(([g,n])=>item('sw-l'+n,lineName(g)+' line')),item('sw-married','Married in (outline shows whose family)')];}
   const lines=h('div',{class:'lg-i lg-lines'},h('span',{class:'lg-dot'}),'Couple: the dot joins two partners; lines from the dot lead to their children. Dashed with an open dot means divorced or separated.');
   const tagRow=h('div',{class:'lg-i'},h('span',{class:'lg-tag',text:'↖ Parents'}),'Their parents are elsewhere in the tree. Tap to go there.');
@@ -519,7 +564,37 @@ function highlightPath(){const svg=$('links');if(!svg)return;
 /* ---------- focus & selection ---------- */
 function setFocus(id,fromHash){if(!P(id))return;S.focus=id;S.sel=id;if(!fromHash&&location.hash!=='#'+id){try{location.hash=id;}catch(e){}}
   S.editing=null;renderTree(true);renderPanel();openSheet();}
-function select(id,quiet){S.sel=id;S.editing=null;S.tab='person';document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id===id));highlightPath();ex().refreshMarks();renderPanel();if(!quiet)openSheet();}
+function select(id,quiet){S.sel=id;S.editing=null;S.tab='person';document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id===id));highlightPath();applySpot();ex().refreshMarks();renderPanel();if(!quiet)openSheet();}
+/* ---------- spotlight + breadcrumb ----------
+   Tapping someone fades everyone outside their close family (parents, partners, children, brothers and sisters)
+   and the chain of people linking them back to the person the tree is centered on. The breadcrumb names that chain. */
+const spotOn=()=>{try{return localStorage.getItem('gft-spot')!=='0';}catch(e){return true;}};
+const setSpot=v=>{try{localStorage.setItem('gft-spot',v?'1':'0');}catch(e){}};
+function spotSet(){if(!S.sel||S.sel===S.focus||!spotOn())return null;const id=S.sel;
+  return new Set([id,...parentsOf(id),...spousesOf(id),...childrenOf(id),...siblingsOf(id),...pathBetween(S.focus,id)]);}
+function applySpot(){const canvas=$('canvas');if(!canvas)return;const set=spotSet();canvas.classList.toggle('spot',!!set);
+  for(const c of canvas.querySelectorAll('.card'))c.classList.toggle('dim',!!set&&!set.has(c.dataset.id));
+  for(const e of $('links').querySelectorAll('path:not(.hit),circle')){const d=e.dataset;let on=false;
+    if(set)on=d.k?set.has(d.k)&&(d.p||'').split(',').some(x=>set.has(x)):set.has(d.a)&&set.has(d.b);e.classList.toggle('dim',!!set&&!on);}
+  canvas.querySelectorAll('.xlink').forEach(b=>b.classList.toggle('dim',!!set));renderCrumbs();pinLabels();}
+function renderCrumbs(){const el=$('crumbs');if(!el)return;const path=S.sel&&S.sel!==S.focus?pathBetween(S.focus,S.sel):[];
+  if(path.length<2){el.hidden=true;el.replaceChildren();return;}
+  let items=path.map(id=>({id,t:id===S.focus?firstName(id):firstName(id)+' · '+rel(id).l}));
+  if(items.length>4&&innerWidth<700)items=[items[0],{gap:true},...items.slice(-2)];
+  el.replaceChildren(h('div',{class:'cr-path'},...items.flatMap((it,i)=>[i?h('span',{class:'cr-sep','aria-hidden':'true',text:'›'}):null,
+      it.gap?h('span',{class:'cr-gap',text:'…'}):h('button',{class:'cr'+(it.id===S.sel?' on':''),text:it.t,onclick:()=>goTo(it.id)})]).filter(Boolean)),
+    h('div',{class:'cr-tools'},h('button',{class:'cr-spot'+(spotOn()?' on':''),'aria-pressed':String(spotOn()),title:'Fade everyone outside this person’s close family',text:spotOn()?'Spotlight on':'Spotlight off',onclick:()=>{setSpot(!spotOn());applySpot();}}),
+      h('button',{class:'cr-x','aria-label':'Clear selection',text:'×',onclick:()=>select(S.focus,true)})));
+  el.hidden=false;}
+// generation labels stay at the edge of the screen while you pan
+function pinLabels(){const st=$('stage');if(!st||!L)return;const sc=S.scale;
+  const hdr=$('crumbs')&&!$('crumbs').hidden?52:0;
+  for(const e of document.querySelectorAll('#canvas .gen-label.pin-left'))e.style.left=Math.max(16,st.scrollLeft/sc+12)+'px';
+  for(const e of document.querySelectorAll('#canvas .gen-label.pin-top'))e.style.top=Math.max(14,(st.scrollTop+hdr)/sc+10)+'px';}
+(()=>{let raf=0;const st=document.getElementById('stage');st&&st.addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;pinLabels();});},{passive:true});})();
+// keep a person's card at the same spot on screen while the tree redraws around it
+function keepInView(id,fn){const st=$('stage');const c0=document.querySelector('#canvas .card[data-id="'+CSS.escape(id)+'"]');const r0=c0?.getBoundingClientRect();fn();
+  const c1=document.querySelector('#canvas .card[data-id="'+CSS.escape(id)+'"]');if(r0&&c1){const r1=c1.getBoundingClientRect();st.scrollLeft+=r1.left-r0.left;st.scrollTop+=r1.top-r0.top;}}
 function openSheet(){$('aside').classList.remove('closed');}
 window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&id!==S.focus&&P(id))setFocus(id,true);});
 
@@ -886,6 +961,9 @@ const syncBar=()=>{const b=$('branchBar');if(b)b.hidden=S.view!=='branch';};sync
 {const vs=$('viewSel');if(vs){vs.value=S.view;vs.onchange=()=>{S.view=vs.value;try{localStorage.setItem('gft-view',S.view);}catch(e){}syncBar();
   if(S.view==='whole'&&S.scale>0.8)S.scale=0.7;renderTree(true);};}}
 $('recenter').onclick=()=>centerOnFocus();
+// tapping an empty part of the tree clears the selection (and the spotlight)
+(()=>{const st=$('stage');let p0=null;st.addEventListener('pointerdown',e=>{p0={x:e.clientX,y:e.clientY};});
+  st.addEventListener('click',e=>{if(!p0||Math.hypot(e.clientX-p0.x,e.clientY-p0.y)>6)return;if(e.target.closest('.card,.xlink,#crumbs,path.hit'))return;if(S.sel&&S.sel!==S.focus)select(S.focus,true);});})();
 (()=>{const st=$('stage');let d=null;st.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||e.target.closest('.card'))return;d={x:e.clientX,y:e.clientY,l:st.scrollLeft,t:st.scrollTop};st.classList.add('dragging');});
   window.addEventListener('pointermove',e=>{if(!d)return;st.scrollLeft=d.l-(e.clientX-d.x);st.scrollTop=d.t-(e.clientY-d.y);});
   window.addEventListener('pointerup',()=>{d=null;st.classList.remove('dragging');});})();

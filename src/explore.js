@@ -125,12 +125,15 @@ export function makeExplore(o){
     ctx.strokeStyle=cssv('--wood-line');ctx.lineWidth=1.5/mmScale*0.6;
     ctx.beginPath();for(const p of o.svg.querySelectorAll('path:not(.hit)')){const nums=(p.getAttribute('d')||'').match(/-?[\d.]+/g);if(!nums)continue;
       // paths are M x y then H/V steps; trace them
-      const segs=p.getAttribute('d').match(/[MHV][^MHV]*/g);let x=0,y=0;
-      for(const s of segs){const v=s.slice(1).trim().split(/[\s,]+/).map(Number);if(s[0]==='M'){x=v[0];y=v[1];ctx.moveTo(x,y);}else if(s[0]==='H'){x=v[0];ctx.lineTo(x,y);}else{y=v[0];ctx.lineTo(x,y);}}}
+      const segs=p.getAttribute('d').match(/[MHVLQ][^MHVLQ]*/g);let x=0,y=0;
+      for(const s of segs){const v=s.slice(1).trim().split(/[\s,]+/).map(Number);const c=s[0];
+        if(c==='M'){x=v[0];y=v[1];ctx.moveTo(x,y);}else if(c==='H'){x=v[0];ctx.lineTo(x,y);}else if(c==='V'){y=v[0];ctx.lineTo(x,y);}
+        else if(c==='L'){x=v[0];y=v[1];ctx.lineTo(x,y);}else if(c==='Q'){ctx.quadraticCurveTo(v[0],v[1],v[2],v[3]);x=v[2];y=v[3];}}}
     ctx.stroke();
     const lit=active?new Set([...active.parents,...active.kids]):null;const acc=cssv('--accent'),mut=cssv('--muted');
     for(const c of o.canvas.querySelectorAll('.card')){const n=L.nodes.get(c.dataset.id);if(!n)continue;
-      const ln=(c.className.match(/\bln-(\d+)/)||[])[1];let col=c.classList.contains('k-direct')?cssv('--l0'):ln!=null&&+ln>=0?cssv('--l'+(+ln%5)):cssv('--wood-line');
+      const ln=(c.className.match(/\bln-(\d+)/)||[])[1];const tier=(c.className.match(/\bt-(direct|near|c1|c2|c3)\b/)||[])[1];const TV={direct:'--td-bd',near:'--tn-bd',c1:'--t1-bd',c2:'--t2-bd',c3:'--t3-bd'};
+      let col=o.canvas.classList.contains('cm-relation')?(tier?cssv(TV[tier]):cssv('--line')):c.classList.contains('k-direct')?cssv('--l0'):ln!=null&&+ln>=0?cssv('--l'+(+ln%5)):cssv('--wood-line');
       ctx.globalAlpha=lit&&!lit.has(n.id)?0.3:(c.classList.contains('k-married')?0.55:1);
       if(lit&&lit.has(n.id))col=acc;if(c.classList.contains('focus')){col=cssv('--ink');ctx.globalAlpha=1;}
       ctx.fillStyle=col;ctx.fillRect(n.x,n.y,o.CW,o.CH);
