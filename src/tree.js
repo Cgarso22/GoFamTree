@@ -206,6 +206,15 @@ function layout(F){const{G,anc,side}=growInfo(F);
       for(const p of ps){placeUnit(p,pc,l+1);pc+=unitW(p)+GX;}
       if(ps.length===2)spouseEdges.push({a:ps[0],b:ps[1],ex:exOf(ps[0],ps[1])});}}
   placeUnit(F,0,0);
+  // nothing may overlap: in each row, push cards apart outward from the centered person (or the row's middle),
+  // carrying each person's children and grandchildren along with them
+  const descIn=id=>{const out=new Set();const q=[id];while(q.length){const c=q.shift();for(const k of childrenOf(c))if(nodes.has(k)&&!out.has(k)){out.add(k);q.push(k);}}return out;};
+  const shift=(id,dx,done)=>{const n=nodes.get(id);n.x+=dx;for(const k of descIn(id))if(!done.has(k)){done.add(k);nodes.get(k).x+=dx;}};
+  const rowsY=[...new Set([...nodes.values()].map(n=>n.y))].sort((a,b)=>a-b);const SEP=CW+GX;
+  for(const y of rowsY){const row=[...nodes.values()].filter(n=>n.y===y).sort((a,b)=>a.x-b.x);if(row.length<2)continue;
+    let pi=row.findIndex(n=>n.id===F);if(pi<0)pi=Math.floor(row.length/2);
+    for(let i=pi+1;i<row.length;i++){const need=row[i-1].x+SEP-row[i].x;if(need>0.5)shift(row[i].id,need,new Set());}
+    for(let i=pi-1;i>=0;i--){const need=row[i].x+SEP-row[i+1].x;if(need>0.5)shift(row[i].id,-need,new Set());}}
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for(const n of nodes.values()){minX=Math.min(minX,n.x);minY=Math.min(minY,n.y);maxX=Math.max(maxX,n.x+CW);maxY=Math.max(maxY,n.y+CH);}
   const PAD=60,LBL=110;for(const n of nodes.values()){n.x+=-minX+PAD+LBL;n.y+=-minY+PAD;}
@@ -216,7 +225,7 @@ function growTabs(id){const F=S.focus;const{G,anc,side}=growInfo(F);const onLine
   if(onLine){const ps=parentsOf(id).filter(p=>P(p));
     if(ps.length&&!G('up:'+id))out.push({pos:'top',k:'up:'+id,add:true,t:'Show parents'});
     else if(ps.length&&ps.some(shown))out.push({pos:'top',k:'up:'+id,add:false,t:'Hide parents and everyone above'});
-    const sb=siblingsOf(id).filter(x=>P(x));const sd=id===F?'right':side.get(id)<0?'left':'right';
+    const sb=siblingsOf(id).filter(x=>P(x));const sd=id===F?'left':side.get(id)<0?'left':'right';
     if(sb.length&&!G('sib:'+id))out.push({pos:sd,k:'sib:'+id,add:true,t:`Show ${sb.length} brother${sb.length>1?'s and sisters':'/sister'}`.replace('brother/sister','brother or sister')});
     else if(sb.length)out.push({pos:sd,k:'sib:'+id,add:false,t:'Hide brothers and sisters'});}
   if(id!==F&&anc.has(id))return out;
@@ -448,8 +457,10 @@ function renderTree(scroll){
     canvas.append(card);}
   tags.forEach(b=>canvas.append(b));
   if(L.grow)for(const n of L.nodes.values())for(const t of growTabs(n.id)){
-    const pos={top:[n.x+CW/2,n.y],bottom:[n.x+CW/2,n.y+CH],left:[n.x,n.y+CH/2],right:[n.x+CW,n.y+CH/2]}[t.pos];
-    canvas.append(h('button',{class:'gtab '+t.pos+(t.add?' add':' rem'),'data-for':n.id,style:`left:${pos[0]}px;top:${pos[1]}px`,title:t.t,'aria-label':t.t+' ('+nameOf(n.id)+')',text:t.add?'+':'−',
+    // all tabs sit outside the card, in the gaps: parents above the middle, brothers and sisters above the outer corner, children below
+    const pos={top:[n.x+CW/2,n.y-17],bottom:[n.x+CW/2,n.y+CH+17],left:[n.x+20,n.y-17],right:[n.x+CW-20,n.y-17]}[t.pos];
+    const lab={up:['Parents','Hide parents'],sib:['Brothers & sisters','Hide brothers & sisters'],down:['Children','Hide children']}[t.k.split(':')[0]][t.add?0:1];
+    canvas.append(h('button',{class:'gtab '+t.pos+(t.add?' add':' rem'),'data-for':n.id,'data-label':lab,style:`left:${pos[0]}px;top:${pos[1]}px`,title:t.t,'aria-label':t.t+' ('+nameOf(n.id)+')',text:t.add?'+':'−',
       onclick:e=>{e.stopPropagation();toggleGrow(n.id,t.k,t.add);}}));}
   applyScale();highlightPath();ex().rendered();applySpot();pinLabels();
   if(prev&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const an=S.anchor&&prev.get(S.anchor),nn=S.anchor&&L.nodes.get(S.anchor);const ax=an&&nn?nn.x-an.x:0,ay=an&&nn?nn.y-an.y:0;
@@ -665,7 +676,7 @@ function applySpot(){const canvas=$('canvas');if(!canvas)return;const set=spotSe
   canvas.querySelectorAll('.xlink').forEach(b=>b.classList.toggle('dim',!!set));
   canvas.querySelectorAll('.gtab').forEach(t=>{t.classList.toggle('show',t.dataset.for===S.sel);t.classList.toggle('dim',!!set&&!set.has(t.dataset.for));});
   canvas.querySelectorAll('.goto').forEach(b=>b.remove());const n=S.sel&&S.sel!==S.focus&&L?.nodes.get(S.sel);
-  if(n)canvas.append(h('button',{class:'goto',style:`left:${n.x+CW/2}px;top:${n.y+CH+(L.grow?20:8)}px`,title:'Center the tree on '+nameOf(S.sel)+' to see their parents, brothers, sisters and children',text:'Go to '+firstName(S.sel)+'’s tree →',onclick:e=>{e.stopPropagation();setFocus(S.sel);}}));
+  if(n)canvas.append(h('button',{class:'goto',style:`left:${n.x+CW/2}px;top:${n.y+CH-40}px`,title:'Center the tree on '+nameOf(S.sel)+' to see their parents, brothers, sisters and children',text:'Go to '+firstName(S.sel)+'’s tree →',onclick:e=>{e.stopPropagation();setFocus(S.sel);}}));
   renderCrumbs();pinLabels();}
 function renderCrumbs(){const el=$('crumbs');if(!el)return;const path=S.sel&&S.sel!==S.focus?pathBetween(S.focus,S.sel):[];const hist=S.hist||[];
   if(path.length<2&&!hist.length){el.hidden=true;el.replaceChildren();return;}
@@ -693,7 +704,7 @@ const panelPref=()=>{try{return localStorage.getItem('gft-panel')!=='0';}catch(e
 function syncPanel(){const open=!$('aside').classList.contains('closed');document.querySelector('main')?.classList.toggle('panel-closed',!open);
   const b=$('detailsBtn');if(b){b.setAttribute('aria-pressed',String(open));b.textContent=open?'Hide details':'Details';}}
 function openSheet(){$('aside').classList.remove('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','1');}catch(e){}}syncPanel();}
-function closeSheet(){$('aside').classList.add('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}}syncPanel();}
+function closeSheet(){$('aside').classList.add('closed');$('aside').classList.remove('full');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}}syncPanel();}
 function togglePanel(){if($('aside').classList.contains('closed')){renderPanel();openSheet();}else closeSheet();}
 window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&id!==S.focus&&P(id))setFocus(id,true);});
 
@@ -1094,3 +1105,97 @@ export function startTree(ctx){
   else if(S.uid){db.doc('suggestions/'+S.uid).onSnapshot(s=>{S.mine=s.exists?s.data():null;},()=>{});}
   renderPanel();
 }
+
+/* ---------- phone layout ----------
+   Slim top bar with a Menu, a bottom bar within thumb reach (Back, Grow, Magnifier, Map, Details),
+   pinch to zoom the tree, and a details panel you can drag up, half-way or down to close. */
+const isPhone=()=>innerWidth<=820;
+const ICON={back:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  grow:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21V11M12 11c0-4 3-6 7-6 0 4-3 6-7 6zM12 14c0-3-2-5-6-5 0 3 2 5 6 5z"/></svg>',
+  mag:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
+  map:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+  info:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>'};
+function mbarSync(){const bar=$('mbar');if(!bar)return;const hist=S.hist||[];
+  const b=bar.querySelector('[data-a=back]');b.disabled=!hist.length;b.querySelector('small').textContent=hist.length?firstName(hist[hist.length-1]):'Back';
+  bar.querySelector('[data-a=grow]').hidden=S.view!=='centered';
+  bar.querySelector('[data-a=mag]').setAttribute('aria-pressed',String(!!EX?.lensIsOn()));
+  bar.querySelector('[data-a=map]').setAttribute('aria-pressed',String(!!EX?.mapIsOn()));
+  bar.querySelector('[data-a=info]').setAttribute('aria-pressed',String(!$('aside').classList.contains('closed')));}
+(()=>{const app=$('app');if(!app||$('mbar'))return;
+  const btn=(a,label)=>h('button',{type:'button','data-a':a,class:'mb'},(()=>{const s=document.createElement('span');s.className='mb-i';s.innerHTML=ICON[a];return s;})(),h('small',{text:label}));
+  const bar=h('nav',{id:'mbar','aria-label':'Tree tools'},btn('back','Back'),btn('grow','Grow'),btn('mag','Magnify'),btn('map','Map'),btn('info','Details'));
+  app.append(bar);
+  const growPop=h('div',{id:'growPop',hidden:true,role:'menu'},
+    h('button',{type:'button',text:'Start small',onclick:()=>{growPop.hidden=true;growReset();}}),
+    h('button',{type:'button',text:'Cousins',onclick:()=>{growPop.hidden=true;growCousins();}}),
+    h('button',{type:'button',text:'Open everything',onclick:()=>{growPop.hidden=true;growAll();}}));
+  app.append(growPop);
+  bar.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+    if(a!=='grow')growPop.hidden=true;
+    if(a==='back')goBack();
+    else if(a==='grow')growPop.hidden=!growPop.hidden;
+    else if(a==='mag'){$('magBtn')?.click();}
+    else if(a==='map'){ex().toggleMap();}
+    else if(a==='info')togglePanel();
+    mbarSync();});
+  document.addEventListener('pointerdown',e=>{if(!growPop.hidden&&!growPop.contains(e.target)&&!e.target.closest('[data-a=grow]'))growPop.hidden=true;});
+  // menu sheet with everything that no longer fits in the top bar
+  const menu=h('div',{id:'msheet',hidden:true,role:'dialog','aria-label':'Menu'});
+  const close=()=>{menu.hidden=true;};
+  function openMenu(){const views=[...$('viewSel').options].map(o=>h('button',{type:'button',class:'ms-view','aria-pressed':String(o.value===S.view),text:o.textContent,
+      onclick:()=>{$('viewSel').value=o.value;$('viewSel').dispatchEvent(new Event('change',{bubbles:true}));close();}}));
+    const proxy=(id,label)=>{const src=$(id);return src&&!src.hidden?h('button',{type:'button',class:'ms-item',text:label||src.textContent.trim(),onclick:()=>{close();src.click();}}):null;};
+    const lvl=document.querySelector('.mag-ctl');
+    menu.replaceChildren(h('div',{class:'ms-card'},
+      h('div',{class:'ms-head'},h('b',{text:'Menu'}),h('button',{type:'button',class:'ms-x','aria-label':'Close menu',text:'×',onclick:close})),
+      h('div',{class:'ms-label',text:'View'}),h('div',{class:'ms-views'},...views),
+      h('div',{class:'ms-label',text:'Look'}),skinPicker(),
+      h('div',{class:'ms-label',text:'Tree'}),
+      h('div',{class:'ms-list'},...[proxy('recenter','Re-center on me'),proxy('requestsBtn'),proxy('printBtn','Print'),proxy('familyBtn','Family and invites'),proxy('acctBtn','Account'),(matchMedia('(display-mode: standalone)').matches||navigator.standalone)?null:h('button',{type:'button',class:'ms-item',text:'Install app on this phone',onclick:()=>{close();window.gftInstallApp?.();}})].filter(Boolean)),
+      EX?.lensIsOn()&&lvl?h('div',{class:'ms-row'},h('span',{text:'Magnifier strength'}),
+        h('button',{type:'button',class:'btn small',text:'−',onclick:()=>{lvl.children[0].click();menu.querySelector('.ms-lvl').textContent=lvl.children[1].textContent;}}),
+        h('span',{class:'ms-lvl',text:lvl.children[1].textContent}),
+        h('button',{type:'button',class:'btn small',text:'+',onclick:()=>{lvl.children[2].click();menu.querySelector('.ms-lvl').textContent=lvl.children[1].textContent;}})):null));
+    menu.hidden=false;menu.querySelector('.ms-x').focus();}
+  menu.addEventListener('click',e=>{if(e.target===menu)close();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+  app.append(menu);
+  $('menuBtn').onclick=()=>openMenu();
+  // show a dot on Menu when there are requests waiting
+  const rq=$('requestsBtn');if(rq)new MutationObserver(()=>$('menuBtn').classList.toggle('has-dot',!rq.hidden)).observe(rq,{attributes:true,attributeFilter:['hidden']});
+  // keep the bottom bar in step with the rest of the page
+  new MutationObserver(()=>mbarSync()).observe($('aside'),{attributes:true,attributeFilter:['class']});
+  window.addEventListener('resize',()=>mbarSync());
+  setInterval(mbarSync,1500);
+})();
+// pinch to zoom the tree with two fingers
+(()=>{const st=$('stage');if(!st)return;let pz=null;
+  const mid=t=>({x:(t[0].clientX+t[1].clientX)/2,y:(t[0].clientY+t[1].clientY)/2}),dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+  st.addEventListener('touchstart',e=>{if(e.touches.length!==2||!L)return;const m=mid(e.touches),r=st.getBoundingClientRect();
+    pz={d:dist(e.touches),s:S.scale,cx:(st.scrollLeft+m.x-r.left)/S.scale,cy:(st.scrollTop+m.y-r.top)/S.scale};},{passive:true});
+  st.addEventListener('touchmove',e=>{if(!pz||e.touches.length!==2)return;e.preventDefault();const m=mid(e.touches),r=st.getBoundingClientRect();
+    S.scale=Math.max(0.2,Math.min(1.6,pz.s*dist(e.touches)/pz.d));applyScale();
+    st.scrollLeft=pz.cx*S.scale-(m.x-r.left);st.scrollTop=pz.cy*S.scale-(m.y-r.top);},{passive:false});
+  const end=e=>{if(pz&&e.touches.length<2)pz=null;};st.addEventListener('touchend',end);st.addEventListener('touchcancel',end);})();
+// drag the details panel: up for full, half-way to see both, down to close
+(()=>{const as=$('aside'),hd=$('sheetHandle');if(!as||!hd)return;let d=null;
+  const start=e=>{if(!isPhone()||e.target.closest('button:not(.tab)'))return;const t=e.touches[0];d={y:t.clientY,h:as.getBoundingClientRect().height,moved:false};as.classList.add('dragging');};
+  const move=e=>{if(!d)return;const t=e.touches[0];const dy=t.clientY-d.y;if(Math.abs(dy)>6)d.moved=true;if(!d.moved)return;e.preventDefault();
+    as.style.height=Math.max(80,Math.min(innerHeight*0.92,d.h-dy))+'px';};
+  const end=()=>{if(!d)return;as.classList.remove('dragging');const hh=as.getBoundingClientRect().height,vh=innerHeight;const moved=d.moved;d=null;as.style.height='';if(!moved)return;
+    if(hh<vh*0.28)closeSheet();else as.classList.toggle('full',hh>vh*0.66);};
+  for(const el of [hd,as.querySelector('.tabs')]){el.addEventListener('touchstart',start,{passive:true});el.addEventListener('touchmove',move,{passive:false});el.addEventListener('touchend',end);el.addEventListener('touchcancel',end);}
+  hd.addEventListener('click',()=>{if(isPhone())as.classList.toggle('full');});})();
+
+/* ---------- themes: quick picker (toolbar Look button on a computer, Look section in the phone menu) ---------- */
+const SKINS=[['oak','Oak','Light wood, calm','linear-gradient(135deg,#FBFAF8,#EFE5D6)'],['garden','Garden','Leaves and vines','radial-gradient(circle at 15% 20%,#97C459 0 12%,transparent 13%),radial-gradient(circle at 85% 80%,#639922 0 14%,transparent 15%),#EAF3DE'],['paper','Paper','Crisp and minimal','#FFFFFF']];
+export function setSkin(k){document.documentElement.dataset.skin=k;try{localStorage.setItem('gft-skin',k);}catch(e){}window.dispatchEvent(new Event('resize'));document.querySelectorAll('.skin-pick button[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.skin===k)));}
+export function skinPicker(){const cur=document.documentElement.dataset.skin||'oak';const box=h('div',{class:'skin-pick'});
+  for(const[k,name,sub,bg]of SKINS)box.append(h('button',{type:'button','data-skin':k,'aria-pressed':String(k===cur),onclick:()=>setSkin(k)},h('span',{class:'sw',style:'background:'+bg}),h('span',{text:name}),h('small',{text:sub})));
+  return box;}
+(()=>{const anchor=$('printBtn');if(!anchor||$('lookBtn'))return;
+  const btn=h('button',{class:'btn small',id:'lookBtn',type:'button','aria-haspopup':'dialog',text:'Look'});
+  const pop=h('div',{id:'lookPop',hidden:true,role:'dialog','aria-label':'Choose a look'});
+  btn.onclick=e=>{e.stopPropagation();if(pop.hidden){pop.replaceChildren(h('div',{class:'lp-t',text:'Choose a look'}),skinPicker());const r=btn.getBoundingClientRect();pop.style.top=(r.bottom+8)+'px';pop.style.right=Math.max(8,innerWidth-r.right)+'px';pop.hidden=false;}else pop.hidden=true;};
+  document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target)&&e.target!==btn)pop.hidden=true;});
+  anchor.before(btn);document.body.append(pop);})();

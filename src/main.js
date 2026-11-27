@@ -2,6 +2,23 @@
 import { createClient } from '@supabase/supabase-js';
 import './tree.css';
 import './site.css';
+// installable app: the offline helper, and an Install app option
+if ('serviceWorker' in navigator && import.meta.env.PROD && location.protocol === 'https:' && !/claude|claudeusercontent/.test(location.hostname)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export function installApp() {
+  if (isInstalled()) { toast('GoFamTree is already installed on this device.'); return; }
+  if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; }); return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  modal(h('h2', { text: 'Put GoFamTree on your home screen' }),
+    ios ? h('ol', { class: 'install-steps' }, h('li', { text: 'Open gofamtree.com in Safari.' }), h('li', { text: 'Tap the Share button (the square with an arrow pointing up).' }), h('li', { text: 'Scroll down and tap “Add to Home Screen,” then “Add.”' }))
+      : h('ol', { class: 'install-steps' }, h('li', { text: 'Open gofamtree.com in Chrome or Edge.' }), h('li', { text: 'Open the browser menu (⋮) and choose “Install app” or “Add to Home screen.”' })),
+    h('p', { class: 'm-sub', text: 'It opens full screen like any app, keeps a copy of the tree for when you have no signal, and updates itself whenever the site does.' }));
+}
+window.gftInstallApp = installApp;
 // theme: Oak (default), Garden or Paper, remembered on this device
 (() => { let k = 'oak'; try { k = localStorage.getItem('gft-skin') || 'oak'; } catch (e) {} document.documentElement.dataset.skin = k; })();
 import { startTree, refreshPanel, printTree, branchOptions, focusName } from './tree.js';
@@ -126,7 +143,7 @@ function noFamily() {
     location.reload(); };
   gate(h('p', { class: 'gate-lead', text: 'You’re signed in as ' + session.user.email + '.' }),
     h('p', { class: 'gate-note', text: 'If a relative invited you, open the link they sent. Or start your own family’s tree:' }),
-    form, h('button', { class: 'linkish', type: 'button', text: 'Sign out', onclick: () => sb.auth.signOut() }));
+    form, h('button', { class: 'linkish', type: 'button', text: 'Sign out', onclick: () => { clearOfflineCopies(); sb.auth.signOut(); } }));
 }
 
 const rank = r => ({ viewer: 1, contributor: 2, editor: 3, owner: 4 }[r] || 0);
@@ -171,6 +188,10 @@ async function addSelf(fid, uid) {
 
 // ---------- data layer: documents stored in family_docs ----------
 const PRIVATE = new Set(['people', 'contacts']);
+const OFFLINE = new Set(['people', 'unions']);
+let OFFLINE_SHOWN = false;
+// signing out removes the saved copies from this device
+function clearOfflineCopies() { try { for (const k of Object.keys(localStorage)) if (k.startsWith('gft-copy:')) localStorage.removeItem(k); } catch (e) {} }
 function makeDb(fid, uid) {
   const listeners = new Set();
   const tbl = () => sb.from('family_docs');
@@ -197,10 +218,21 @@ function makeDb(fid, uid) {
 
   const collection = coll => ({
     async get() {
-      // people and contact details come through family_people(), which hides private details per viewer
-      const { data, error } = PRIVATE.has(coll) ? await sb.rpc('family_people', { fam: fid, coll })
-        : await tbl().select('doc_id, data').eq('family_id', fid).eq('collection', coll);
-      if (error) throw fail(error); return snapOf(data); },
+      // people and contact details come through family_people(), which hides private details per viewer.
+      // The people and unions this viewer last saw are kept on the device, so the tree still opens with no signal.
+      const key = OFFLINE.has(coll) ? 'gft-copy:' + uid + ':' + fid + ':' + coll : null;
+      try {
+        const { data, error } = PRIVATE.has(coll) ? await sb.rpc('family_people', { fam: fid, coll })
+          : await tbl().select('doc_id, data').eq('family_id', fid).eq('collection', coll);
+        if (error) throw fail(error);
+        if (key) { try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) {} }
+        if (OFFLINE_SHOWN) { OFFLINE_SHOWN = false; toast('Back online.'); }
+        return snapOf(data);
+      } catch (e) {
+        let saved = null; if (key) { try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch (er) {} }
+        if (saved && (!navigator.onLine || !e.code)) { if (!OFFLINE_SHOWN) { OFFLINE_SHOWN = true; toast('No connection. Showing the copy saved on this device.'); } return snapOf(saved); }
+        throw e;
+      } },
     onSnapshot(cb, err) { return listen(coll, null, () => this.get(), cb, err); },
     doc: id => doc(coll + '/' + id),
   });
@@ -452,7 +484,8 @@ function accountModal(m, mems) {
     h('div', { class: 'row', style: 'margin-top:14px;gap:8px;display:flex;flex-wrap:wrap' },
       h('button', { class: 'btn', text: 'My contact info', onclick: () => myContactModal() }),
       h('button', { class: 'btn', text: 'My privacy', onclick: () => privacyModal(m.family_id, m.person_id) }),
-      h('button', { class: 'btn', text: 'Sign out', onclick: () => sb.auth.signOut() })));
+      h('button', { class: 'btn', text: 'Install app', onclick: () => { closeModal(); installApp(); } }),
+      h('button', { class: 'btn', text: 'Sign out', onclick: () => { clearOfflineCopies(); sb.auth.signOut(); } })));
 }
 
 // ---------- contact requests ----------

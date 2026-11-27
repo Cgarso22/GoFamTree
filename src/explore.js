@@ -184,6 +184,9 @@ export function makeExplore(o){
 
   return {
     openGroup(g,x,y){openPop({couple:false,...g},x,y);},
+    toggleMap(){mapOn=!mapOn;store.set('gft-map',mapOn);layoutMap();return mapOn;},
+    mapIsOn(){return mapOn;},
+    lensIsOn(){return lensOn;},
     rendered(){clone=null;lensIn.replaceChildren();closePop();tip.hidden=true;lens.hidden=true;layoutMap();},
     rescaled(){lens.hidden=true;layoutMap();},
     refreshMarks(){if(clone){clone=null;lensIn.replaceChildren();}drawMap();}
