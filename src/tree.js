@@ -193,18 +193,17 @@ function layout(F){const{G,anc,side}=growInfo(F);
   const partners=id=>{const ps=allPartners(id);if(ps.length<2)return ps;if(G('spx:'+id)){moreSp.set(id,{open:true,n:ps.length-1});return ps;}
     const pr=primaryOf(id,ps);moreSp.set(id,{open:false,n:ps.length-1,primary:pr});return[pr];};
   const kidsOf=id=>G('down:'+id)?kidsByMarriage([id,...allPartners(id)]).filter(k=>P(k)&&!line.has(k)):[];
-  /* Brothers and sisters always stand together, next to the person they belong with; husbands and wives go on the
-     outside of the group (nested, so the couple lines never cross). Each person's children sit under that person. */
+  /* Brothers and sisters stand beside the person they belong with, each with their husband or wife right next to them
+     on the outer side. Each person's children sit under that person. */
   const sw=new Map();
   const halfSides=n=>Array.from({length:n},(_,i)=>n>1&&i<Math.floor(n/2)?-1:1);
   function slotW(id){if(sw.has(id))return sw.get(id);sw.set(id,CW);const ks=kidsOf(id);const w=Math.max(CW,ks.length?rowW(ks,0):0);sw.set(id,w);return w;}
   function rowW(list,extraW){let w=extraW,items=extraW?1:0;for(const id of list){w+=slotW(id);items++;const np=partners(id).length;w+=np*CW;items+=np;}return w+GX*Math.max(0,items-1);}
   function placeRow(list,sides,left,y,extra){const Ls=list.filter((_,i)=>sides[i]<0),Rs=list.filter((_,i)=>sides[i]>0);const seq=[];
-    for(const s of [...Ls].reverse())for(const q of partners(s).slice().reverse())seq.push({t:'sp',id:q,of:s});
-    for(const s of Ls)seq.push({t:'sib',id:s});
+    // each couple stays side by side: on the left the husband or wife is on the outer (left) side, on the right the outer (right) side
+    for(const s of Ls){for(const q of partners(s).slice().reverse())seq.push({t:'sp',id:q,of:s});seq.push({t:'sib',id:s});}
     if(extra)seq.push({t:'x'});
-    for(const s of Rs)seq.push({t:'sib',id:s});
-    for(const s of [...Rs].reverse())for(const q of partners(s))seq.push({t:'sp',id:q,of:s});
+    for(const s of Rs){seq.push({t:'sib',id:s});for(const q of partners(s))seq.push({t:'sp',id:q,of:s});}
     let cur=left;
     for(const it of seq){const w=it.t==='sp'?CW:it.t==='x'?extra.w:slotW(it.id);const c=cur+w/2;
       if(it.t==='x')extra.place(c);
