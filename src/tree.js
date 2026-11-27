@@ -443,7 +443,7 @@ function renderTree(scroll){
     const av=h('div',{class:'av',style:ph?`background-image:url("${blob(ph)}");background-position:${facePos(p,ph)}`:null},ph?'':(isUnknown(p)?'?':initials(p.name)));
     const inlaw=n.id!==S.focus&&!r.tier;
     const card=h('button',{class:'card k-'+ci.kind+' ln-'+ci.line+' t-'+(r.tier||'married')+(r.half?' half':'')+(inlaw?' inlaw':'')+(n.id===S.focus?' focus':'')+(n.id===S.sel?' sel':'')+(isUnknown(p)?' unknown':''),style:`left:${n.x}px;top:${n.y}px`,
-      'data-id':n.id,'aria-label':p.name+', '+r.l,onclick:()=>{if(S.sel===n.id&&n.id!==S.focus)setFocus(n.id);else select(n.id);}},
+      'data-id':n.id,'aria-label':p.name+', '+r.l,onclick:()=>{if(S.sel===n.id)togglePanel();else select(n.id);}},
       av,r.half?h('span',{class:'half-b',title:'Half-blood relative: related through one shared parent or grandparent',text:'½'}):null,h('div',{class:'tx'},h('div',{class:'rel',text:r.l}),h('div',{class:'nm',text:cardName(p)}),p.aka?h('div',{class:'aka',text:'aka '+p.aka}):null,...cardDates(p).map(t=>h('div',{class:'dt',text:t}))));
     canvas.append(card);}
   tags.forEach(b=>canvas.append(b));
@@ -462,7 +462,7 @@ function renderTree(scroll){
     canvas.classList.add('flip');for(const c of cards){c.style.transform='';c.style.opacity='';}svg.style.opacity='';canvas.querySelectorAll('.gtab,.xlink').forEach(t=>t.style.opacity='');
     setTimeout(()=>canvas.classList.remove('flip'),700);}
   S.animate=false;
-  $('centered').replaceChildren('Centered on ',h('b',{text:P(S.focus).name}),' · click a person, then click again to re-center');
+  $('centered').replaceChildren('Centered on ',h('b',{text:P(S.focus).name}),' · click a person to select them, click again to show or hide their details');
   if(scroll)centerOnFocus();
 }
 const firstName=id=>String(nameOf(id)).replace(/[“”"]/g,'').split(/\s+/)[0];
@@ -645,12 +645,12 @@ function setFocus(id,fromHash,isBack){if(!P(id))return;S.hist=S.hist||[];S.growM
     if(isBack){}else if(fromHash&&S.hist[S.hist.length-1]===id)S.hist.pop();else S.hist.push(S.focus);}
   S.focus=id;S.sel=id;if(S.growMem.has(id)){S.grow=new Set(S.growMem.get(id));S.growFor=id;}
   if(!fromHash&&location.hash!=='#'+id){try{history.replaceState(null,'','#'+id);}catch(e){}}
-  S.editing=null;renderTree(true);renderPanel();if(innerWidth>820)openSheet();}
+  S.editing=null;renderTree(true);renderPanel();if(innerWidth>820&&panelPref())openSheet();}
 function goBack(){S.hist=S.hist||[];const prev=S.hist.pop();if(prev&&P(prev))setFocus(prev,false,true);}
 // quick way to the cousins: open aunts and uncles on both sides, and their children
 function growCousins(){const F=S.focus;growKeys(F);for(const p of parentsOf(F).filter(x=>P(x))){S.grow.add('up:'+F);S.grow.add('sib:'+p);for(const a of siblingsOf(p))S.grow.add('down:'+a);}
   S.animate=true;keepInView(F,()=>renderTree(false));}
-function select(id,quiet){S.sel=id;S.editing=null;S.tab='person';document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id===id));highlightPath();applySpot();ex().refreshMarks();renderPanel();if(!quiet)openSheet();}
+function select(id,quiet){S.sel=id;S.editing=null;S.tab='person';document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id===id));highlightPath();applySpot();ex().refreshMarks();renderPanel();if(!quiet&&innerWidth>820&&panelPref())openSheet();}
 /* ---------- spotlight + breadcrumb ----------
    Tapping someone fades everyone outside their close family (parents, partners, children, brothers and sisters)
    and the chain of people linking them back to the person the tree is centered on. The breadcrumb names that chain. */
@@ -687,7 +687,14 @@ function pinLabels(){const st=$('stage');if(!st||!L)return;const sc=S.scale;
 // keep a person's card at the same spot on screen while the tree redraws around it
 function keepInView(id,fn){const st=$('stage');const pos=()=>{const c=document.querySelector('#canvas .card[data-id="'+CSS.escape(id)+'"]');return c?{x:parseFloat(c.style.left),y:parseFloat(c.style.top)}:null;};
   const a=pos();S.anchor=id;fn();const b=pos();if(a&&b){st.scrollLeft+=(b.x-a.x)*S.scale;st.scrollTop+=(b.y-a.y)*S.scale;}}
-function openSheet(){$('aside').classList.remove('closed');}
+/* The details panel: hide it with its Hide button, the Details button in the toolbar, or by clicking the selected
+   person again; bring it back the same ways. On a computer the choice is remembered; on a phone it opens only when asked. */
+const panelPref=()=>{try{return localStorage.getItem('gft-panel')!=='0';}catch(e){return true;}};
+function syncPanel(){const open=!$('aside').classList.contains('closed');document.querySelector('main')?.classList.toggle('panel-closed',!open);
+  const b=$('detailsBtn');if(b){b.setAttribute('aria-pressed',String(open));b.textContent=open?'Hide details':'Details';}}
+function openSheet(){$('aside').classList.remove('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','1');}catch(e){}}syncPanel();}
+function closeSheet(){$('aside').classList.add('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}}syncPanel();}
+function togglePanel(){if($('aside').classList.contains('closed')){renderPanel();openSheet();}else closeSheet();}
 window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&id!==S.focus&&P(id))setFocus(id,true);});
 
 /* ---------- writing: owner applies, others suggest ---------- */
@@ -735,7 +742,9 @@ async function apply(op){const db=S.db;
 const FIELD_LABEL={aka:'Also known as',showNick:'Show nickname on tree',first:'First name',middle:'Middle name',last:'Last name',bornPlace:'Birthplace',diedPlace:'Place of death',buriedPlace:'Cemetery location',residence:'Lives in',jobs:'Work history',hsSchool:'High school',hsYear:'Graduated',colSchool:'College',colDegree:'Degree',colYear:'Graduated',gradSchool:'Graduate school',gradDegree:'Degree',gradYear:'Graduated',eduOther:'Other education',occupation:'Occupation',education:'Education & degrees',name:'Name',g:'Gender',maiden:'Birth surname',nick:'Nickname',born:'Born',bornPlace:'Birthplace',bornHospital:'Birth hospital',died:'Died',diedPlace:'Place of death',buried:'Buried',deceased:'Deceased',notes:'Notes'};
 function setTab(t){S.tab=t;['person','rel','review'].forEach(x=>$('tab-'+x).setAttribute('aria-selected',String(x===t)));renderPanel();}
 $('tab-person').onclick=()=>setTab('person');$('tab-rel').onclick=()=>setTab('rel');$('tab-review').onclick=()=>setTab('review');
-$('closeSheet').onclick=()=>$('aside').classList.add('closed');
+$('closeSheet').onclick=()=>closeSheet();
+(()=>{const z=$('zoomOut');if(z&&!$('detailsBtn')){const b=document.createElement('button');b.className='btn small details-btn';b.id='detailsBtn';b.type='button';b.onclick=()=>togglePanel();
+  const tools=$('printBtn');(tools||z).before(b);}if(innerWidth>820&&panelPref())$('aside').classList.remove('closed');syncPanel();})();
 function renderPanel(){const panel=$('panel');panel.replaceChildren();
   ['person','rel','review'].forEach(x=>$('tab-'+x).setAttribute('aria-selected',String(x===S.tab)));
   const rv=$('tab-review');rv.hidden=!S.isOwner;rv.replaceChildren('Review',S.suggest.length?h('span',{class:'badge',text:S.suggest.length}):'');
