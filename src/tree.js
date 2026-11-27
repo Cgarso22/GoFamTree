@@ -18,6 +18,12 @@ const joinName=(a,b,c)=>[a,b,c].map(x=>String(x||'').trim()).filter(Boolean).joi
 // how a person appears on the tree: real name, with the nickname in quotes when there is one
 // full real name (first, middle, last); the nickname goes in quotes after the first name only when "show on tree" is on
 const showNick=p=>!!p.nick&&p.showNick!==false;
+// how the details describe a different birth surname: a maiden name, or a name someone changed themselves
+function lastNameNote(p){const m=maidenOf(p);if(!m)return'';const why=p.lastNameWhy||(p.g==='f'?'marriage':'');
+  if(why==='marriage')return'maiden name '+p.maiden;if(why==='changed')return'born '+m+', changed to '+(p.last||'')+(p.lastNameYear?' in '+p.lastNameYear:'');return'born '+p.maiden;}
+function adoptionNote(p){if(!(p.adoptedBy&&p.adoptedBy.length)||p.showAdopted===false)return'';
+  const ps=p.adoptedBy.filter(x=>P(x));if(!ps.length)return'Adopted';const ln=P(ps[0]).last;
+  return'Adopted by '+(ps.length===2&&ln&&P(ps[1]).last===ln?firstName(ps[0])+' and '+firstName(ps[1])+' '+ln:ps.map(nameOf).join(' and '));}
 // maiden name shown the usual family-tree way: Corinne Beth (Kreines) Garson. Skipped when it's the same as the last name.
 function maidenOf(p){const m=(p.maiden||'').replace(/\s*\(.*?\)\s*/g,' ').trim();return m&&m.toLowerCase()!==(p.last||'').trim().toLowerCase()?m:'';}
 function cardName(p){const m=maidenOf(p);
@@ -708,8 +714,11 @@ function keepInView(id,fn){const st=$('stage');const pos=()=>{const c=document.q
 const panelPref=()=>{try{return localStorage.getItem('gft-panel')!=='0';}catch(e){return true;}};
 function syncPanel(){const open=!$('aside').classList.contains('closed');document.querySelector('main')?.classList.toggle('panel-closed',!open);
   const b=$('detailsBtn');if(b){b.setAttribute('aria-pressed',String(open));b.textContent=open?'Hide details':'Details';}}
-function openSheet(){$('aside').classList.remove('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','1');}catch(e){}}syncPanel();}
-function closeSheet(){$('aside').classList.add('closed');$('aside').classList.remove('full');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}}syncPanel();}
+// when the panel opens or closes the tree area changes width, so the selected person is brought back to the middle
+function centerOn(id){if(!L||!id)return;const n=L.nodes.get(id);if(!n)return;const st=$('stage');
+  requestAnimationFrame(()=>st.scrollTo({left:(n.x+CW/2)*S.scale-st.clientWidth/2,top:(n.y+CH/2)*S.scale-st.clientHeight/2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));}
+function openSheet(){const was=$('aside').classList.contains('closed');$('aside').classList.remove('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','1');}catch(e){}if(was)centerOn(S.sel||S.focus);}syncPanel();}
+function closeSheet(){$('aside').classList.add('closed');$('aside').classList.remove('full');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}centerOn(S.sel||S.focus);}syncPanel();}
 function togglePanel(){if($('aside').classList.contains('closed')){renderPanel();openSheet();}else closeSheet();}
 window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&id!==S.focus&&P(id))setFocus(id,true);});
 
@@ -755,7 +764,7 @@ async function apply(op){const db=S.db;
 }
 
 /* ---------- panel ---------- */
-const FIELD_LABEL={aka:'Also known as',showNick:'Show nickname on tree',first:'First name',middle:'Middle name',last:'Last name',bornPlace:'Birthplace',diedPlace:'Place of death',buriedPlace:'Cemetery location',residence:'Lives in',jobs:'Work history',hsSchool:'High school',hsYear:'Graduated',colSchool:'College',colDegree:'Degree',colYear:'Graduated',gradSchool:'Graduate school',gradDegree:'Degree',gradYear:'Graduated',eduOther:'Other education',occupation:'Occupation',education:'Education & degrees',name:'Name',g:'Gender',maiden:'Birth surname',nick:'Nickname',born:'Born',bornPlace:'Birthplace',bornHospital:'Birth hospital',died:'Died',diedPlace:'Place of death',buried:'Buried',deceased:'Deceased',notes:'Notes'};
+const FIELD_LABEL={lastNameWhy:'Why the last name differs',lastNameYear:'Year the name changed',adoptedBy:'Adopted',showAdopted:'Mention adoption in details',maiden:'Birth last name',aka:'Also known as',showNick:'Show nickname on tree',first:'First name',middle:'Middle name',last:'Last name',bornPlace:'Birthplace',diedPlace:'Place of death',buriedPlace:'Cemetery location',residence:'Lives in',jobs:'Work history',hsSchool:'High school',hsYear:'Graduated',colSchool:'College',colDegree:'Degree',colYear:'Graduated',gradSchool:'Graduate school',gradDegree:'Degree',gradYear:'Graduated',eduOther:'Other education',occupation:'Occupation',education:'Education & degrees',name:'Name',g:'Gender',maiden:'Birth surname',nick:'Nickname',born:'Born',bornPlace:'Birthplace',bornHospital:'Birth hospital',died:'Died',diedPlace:'Place of death',buried:'Buried',deceased:'Deceased',notes:'Notes'};
 function setTab(t){S.tab=t;['person','rel','review'].forEach(x=>$('tab-'+x).setAttribute('aria-selected',String(x===t)));renderPanel();}
 $('tab-person').onclick=()=>setTab('person');$('tab-rel').onclick=()=>setTab('rel');$('tab-review').onclick=()=>setTab('review');
 $('closeSheet').onclick=()=>closeSheet();
@@ -770,7 +779,7 @@ function renderPanel(){const panel=$('panel');panel.replaceChildren();
   if(S.editing)return renderEdit(panel,p);
   const r=AF?rel(id):{l:''};
   panel.append(h('div',{class:'p-head'},h('div',{class:'p-rel',text:id===S.focus?'Centered here':r.l+' of '+firstName(S.focus)}),
-    h('h2',{text:p.name}),(p.maiden||p.nick||p.aka)?h('div',{class:'p-sub',text:[maidenOf(p)&&('born '+p.maiden),p.nick&&('goes by “'+p.nick+'”'),p.aka&&('also known as '+p.aka)].filter(Boolean).join(' · ')}):null));
+    h('h2',{text:p.name}),(p.maiden||p.nick||p.aka||adoptionNote(p))?h('div',{class:'p-sub',text:[lastNameNote(p),adoptionNote(p),p.nick&&('goes by “'+p.nick+'”'),p.aka&&('also known as '+p.aka)].filter(Boolean).join(' · ')}):null));
   const acts=h('div',{class:'p-actions'});
   if(id!==S.focus)acts.append(h('button',{class:'btn primary',onclick:()=>setFocus(id),text:'Center tree on '+firstName(id)}));
   if(mode()!=='view'&&!p._masked)acts.append(h('button',{class:'btn',onclick:()=>{S.editing={type:'person'};renderPanel();},text:mode()==='edit'?'Edit details':'Suggest a correction'}));
@@ -1005,7 +1014,14 @@ function renderEdit(panel,p){const ed=S.editing;const sugg=mode()==='suggest';
       h('input',{id:'f-nick',value:src.nick||'',autocomplete:'off',placeholder:'e.g. Bud','aria-label':'Nickname'}),
       h('label',{class:'check'},h('input',{type:'checkbox',id:'f-shownick',checked:src.showNick!==false}),'Show the nickname on the tree')),
     (!isNew&&!src.first&&!src.last)?h('p',{class:'q',style:'margin:0;font-size:12px',text:'Currently listed as “'+(src.name||'')+'”. Fill in the name fields to replace it.'}):null,
-    h('div',{class:'row'},h('label',null,'Gender',h('select',{id:'f-g'},[['','Not set'],['f','Female'],['m','Male']].map(([v,t])=>h('option',{value:v,selected:(src.g||'')===v},t)))),inp('maiden','Maiden or birth name')),
+    h('div',{class:'row'},h('label',null,'Gender',h('select',{id:'f-g'},[['','Not set'],['f','Female'],['m','Male']].map(([v,t])=>h('option',{value:v,selected:(src.g||'')===v},t)))),inp('maiden','Birth last name, if different')),
+    h('div',{class:'row'},h('label',null,'Why the last name differs',h('select',{id:'f-lastNameWhy'},[['','Not set'],['marriage','Marriage (maiden name)'],['changed','Changed their name'],['other','Other']].map(([v,t])=>h('option',{value:v,selected:(src.lastNameWhy||'')===v},t)))),
+      h('label',null,'Year it changed, if known',h('input',{id:'f-lastNameYear',value:src.lastNameYear||'',inputmode:'numeric',maxlength:'4',autocomplete:'off',placeholder:'e.g. 1946'}))),
+    h('fieldset',{class:'edu'},h('legend',{text:'Adoption'}),
+      h('label',{class:'check'},h('input',{type:'checkbox',id:'f-adopted',checked:!!(src.adoptedBy&&src.adoptedBy.length),onchange:e=>{$('f-adoptbox').hidden=!e.target.checked;}}),'Adopted by their parents on this tree'),
+      h('div',{id:'f-adoptbox',hidden:!(src.adoptedBy&&src.adoptedBy.length)},
+        h('label',{class:'check'},h('input',{type:'checkbox',id:'f-showadopted',checked:src.showAdopted!==false}),'Mention it in their details (close family only)'),
+        h('p',{class:'q',style:'margin:0;font-size:12px',text:'They stay in the family exactly as before: same relationships, same colors. Nothing about adoption shows on the tree itself.'}))),
     h('label',null,'Born',dateField({id:'f-born'},src.born)),inp('bornHospital','Hospital, if known'),
     locInput('bornPlace','Birthplace',src.bornPlace),
     h('div',{id:'f-livebox',hidden:!!src.deceased},locInput('residence','Lives in',src.residence)),
@@ -1026,6 +1042,10 @@ function renderEdit(panel,p){const ed=S.editing;const sugg=mode()==='suggest';
     for(const k of['bornPlace','residence','diedPlace','buriedPlace']){const v=readLoc(k);if(isNew?v:!sameLoc(v,src[k]||''))data[k]=v;}
     const jobs=[...jobList.querySelectorAll('.job')].map(r=>({company:r.querySelector('.j-company').value.trim(),role:r.querySelector('.j-role').value.trim(),from:r.querySelector('.j-from').value.trim(),to:r.querySelector('.j-to').value.trim()})).filter(j=>j.company||j.role).map(j=>Object.fromEntries(Object.entries(j).filter(([,v])=>v)));
     {const sn=$('f-shownick').checked;if(isNew?!sn:sn!==(src.showNick!==false))data.showNick=sn;}
+    for(const k of['lastNameWhy','lastNameYear']){const v=$('f-'+k).value.trim();if(isNew?v:v!==(src[k]||''))data[k]=v;}
+    {const ad=$('f-adopted').checked,had=!!(src.adoptedBy&&src.adoptedBy.length);
+      if(ad&&!had)data.adoptedBy=(src.parents||[]).slice();else if(!ad&&had)data.adoptedBy=[];
+      const sa=$('f-showadopted').checked;if(ad&&sa!==(src.showAdopted!==false))data.showAdopted=sa;}
     {const nf=$('f-first').value.trim(),nm=$('f-middle').value.trim(),nl=$('f-last').value.trim();const full=joinName(nf,nm,nl);
       if(full&&full!==src.name)data.name=full;}
     const oldJobs=Array.isArray(src.jobs)?src.jobs:(src.occupation?[{role:src.occupation}]:[]);
