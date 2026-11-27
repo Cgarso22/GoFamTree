@@ -474,7 +474,7 @@ function accountModal(m, mems) {
     switcher,
     h('h3', { text: 'Look' }),
     (() => { const cur = document.documentElement.dataset.skin || 'oak';
-      const sk = [['oak', 'Oak', 'Light wood, calm', 'linear-gradient(135deg,#FBFAF8,#EFE5D6)'], ['garden', 'Garden', 'Leaves and vines', 'radial-gradient(circle at 15% 20%,#97C459 0 12%,transparent 13%),radial-gradient(circle at 85% 80%,#639922 0 14%,transparent 15%),#EAF3DE'], ['paper', 'Paper', 'Crisp and minimal', '#FFFFFF']];
+      const sk = [['oak', 'Oak', 'Light wood, calm', 'linear-gradient(135deg,#FBFAF8,#EFE5D6)'], ['garden', 'Garden', 'Leaves and vines', 'radial-gradient(circle at 15% 20%,#97C459 0 12%,transparent 13%),radial-gradient(circle at 85% 80%,#639922 0 14%,transparent 15%),#EAF3DE'], ['paper', 'Black & white', 'Symbols instead of colors', 'repeating-linear-gradient(90deg,#F6F5F1 0 18px,#161615 18px 20px,#F6F5F1 20px 38px),#F6F5F1']];
       const box = h('div', { class: 'skin-pick' });
       for (const [k, name, sub, bg] of sk) box.append(h('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: e => {
           document.documentElement.dataset.skin = k; try { localStorage.setItem('gft-skin', k); } catch (er) {}

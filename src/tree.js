@@ -188,33 +188,53 @@ function layout(F){const{G,anc,side}=growInfo(F);
   const sibsOf=id=>G('sib:'+id)?siblingsOf(id).filter(x=>P(x)&&!line.has(x)):[];
   const partners=id=>spousesOf(id).filter(x=>P(x)&&!line.has(x));
   const kidsOf=id=>G('down:'+id)?kidsByMarriage([id,...partners(id)]).filter(k=>P(k)&&!line.has(k)):[];
-  const dw=new Map();
-  function descW(id){if(dw.has(id))return dw.get(id);dw.set(id,CW);const b=1+partners(id).length;const bw=b*CW+(b-1)*GX;
-    const ks=kidsOf(id);const kw=ks.length?ks.reduce((t,k)=>t+descW(k),0)+GX*(ks.length-1):0;const w=Math.max(bw,kw);dw.set(id,w);return w;}
-  // a person on the direct line, with any brothers and sisters that have been opened beside them
-  const members=X=>{const sb=sibsOf(X);if(X===F){const fy=+yearOf(P(F).born)||0;const older=sb.filter(x=>fy&&(+yearOf(P(x).born)||0)<=fy).reverse(),younger=sb.filter(x=>!older.includes(x));return[...older.reverse(),X,...younger];}
-    return side.get(X)<0?[...sb.slice().reverse(),X]:[X,...sb];};
-  const memW=(X,m)=>m===X?(X===F?descW(F):CW):descW(m);
-  const grpW=X=>{const ms=members(X);return ms.reduce((t,m)=>t+memW(X,m),0)+GX*2*(ms.length-1);};
-  const aw=new Map();
-  function unitW(X){if(aw.has(X))return aw.get(X);aw.set(X,CW);const ps=upPs(X);const pw=ps.length?ps.reduce((t,p)=>t+unitW(p),0)+GX*(ps.length-1):0;const w=Math.max(grpW(X),pw);aw.set(X,w);return w;}
-  function placeBlock(id,center,y,outerLeft){const raw=[id,...partners(id)].filter(x=>!nodes.has(x));const bw=raw.length*CW+(raw.length-1)*GX;
-    const blk=outerLeft?[...raw.slice(1).reverse(),id]:raw;const bl=center-bw/2;let ix=bl;
-    blk.forEach((x,i)=>{const xx=bl+i*(CW+GX);put(x,xx,y);if(x===id)ix=xx;else{nodes.get(x).partner=true;spouseEdges.push({a:id,b:x,ex:exOf(id,x)});}});
-    return blk.length>1?bl+bw/2:ix+CW/2;}
+  /* Brothers and sisters always stand together, next to the person they belong with; husbands and wives go on the
+     outside of the group (nested, so the couple lines never cross). Each person's children sit under that person. */
+  const sw=new Map();
+  const halfSides=n=>Array.from({length:n},(_,i)=>n>1&&i<Math.floor(n/2)?-1:1);
+  function slotW(id){if(sw.has(id))return sw.get(id);sw.set(id,CW);const ks=kidsOf(id);const w=Math.max(CW,ks.length?rowW(ks,0):0);sw.set(id,w);return w;}
+  function rowW(list,extraW){let w=extraW,items=extraW?1:0;for(const id of list){w+=slotW(id);items++;const np=partners(id).length;w+=np*CW;items+=np;}return w+GX*Math.max(0,items-1);}
+  function placeRow(list,sides,left,y,extra){const Ls=list.filter((_,i)=>sides[i]<0),Rs=list.filter((_,i)=>sides[i]>0);const seq=[];
+    for(const s of [...Ls].reverse())for(const q of partners(s).slice().reverse())seq.push({t:'sp',id:q,of:s});
+    for(const s of Ls)seq.push({t:'sib',id:s});
+    if(extra)seq.push({t:'x'});
+    for(const s of Rs)seq.push({t:'sib',id:s});
+    for(const s of [...Rs].reverse())for(const q of partners(s))seq.push({t:'sp',id:q,of:s});
+    let cur=left;
+    for(const it of seq){const w=it.t==='sp'?CW:it.t==='x'?extra.w:slotW(it.id);const c=cur+w/2;
+      if(it.t==='x')extra.place(c);
+      else if(it.t==='sib'){put(it.id,c-CW/2,y);placeKids(it.id,c,y);}
+      else if(put(it.id,c-CW/2,y)){nodes.get(it.id).partner=true;spouseEdges.push({a:it.of,b:it.id,ex:exOf(it.of,it.id)});}
+      cur+=w+GX;}}
   function placeKids(id,center,y){const ks=kidsOf(id).filter(k=>!nodes.has(k));if(!ks.length)return;
-    const kw=ks.reduce((t,k)=>t+descW(k),0)+GX*(ks.length-1);let cur=center-kw/2;
-    ks.forEach((k,ki)=>{const w=descW(k);const c=placeBlock(k,cur+w/2,y+RH,ks.length>1&&ki<Math.floor(ks.length/2));
-      edges.push({parents:parentsOf(k).filter(p=>nodes.has(p)),kid:k});placeKids(k,c,y+RH);cur+=w+GX;});}
-  function placeUnit(X,left,l){const w=unitW(X),mid=left+w/2,y=-l*RH;
-    const ms=members(X);const gw=grpW(X);let cur=mid-gw/2;
-    for(const m of ms){const mw=memW(X,m);
-      if(m===X){if(X===F){const c=placeBlock(F,cur+mw/2,0,false);placeKids(F,c,0);}else put(X,cur+mw/2-CW/2,y);}
-      else{const c=placeBlock(m,cur+mw/2,y,cur+mw/2<mid);placeKids(m,c,y);}
-      cur+=mw+GX*2;}
-    const ps=upPs(X);if(ps.length){const pw=ps.reduce((t,p)=>t+unitW(p),0)+GX*(ps.length-1);let pc=mid-pw/2;
-      for(const p of ps){placeUnit(p,pc,l+1);pc+=unitW(p)+GX;}
-      if(ps.length===2)spouseEdges.push({a:ps[0],b:ps[1],ex:exOf(ps[0],ps[1])});}}
+    const w=rowW(ks,0);placeRow(ks,halfSides(ks.length),center-w/2,y+RH,null);
+    for(const k of ks)edges.push({parents:parentsOf(k).filter(p=>nodes.has(p)),kid:k});}
+  // the centered person's own spot: them, their partners right beside them, their children below
+  const fParts=()=>partners(F);
+  const fW=()=>{const b=1+fParts().length;return Math.max(b*CW+(b-1)*GX,kidsOf(F).length?rowW(kidsOf(F),0):0);};
+  const sibSides=X=>{const sb=sibsOf(X);if(X===F){const fy=+yearOf(P(F).born)||0;const older=sb.filter(x=>fy&&(+yearOf(P(x).born)||0)<=fy);
+      const ord=[...older,...sb.filter(x=>!older.includes(x))];return{list:ord,sides:ord.map(x=>older.includes(x)?-1:1)};}
+    const lft=side.get(X)<0;const ord=lft?sb.slice().reverse():sb;return{list:ord,sides:ord.map(()=>lft?-1:1)};};
+  // geometry of one person on the direct line: how far their row reaches left and right of them, and where their
+  // parents sit (right above them, pushed apart just enough that the children below never run into the cousins)
+  const gm=new Map();
+  function geo(X){if(gm.has(X))return gm.get(X);const{list,sides}=sibSides(X);const xs=X===F?fW():CW;
+    let lw=0,ln=0,rw=0,rn=0;list.forEach((id,i)=>{const w=slotW(id)+partners(id).length*(CW+GX);if(sides[i]<0){lw+=w;ln++;}else{rw+=w;rn++;}});
+    lw+=ln?GX*ln:0;rw+=rn?GX*rn:0;
+    const gL=lw+xs/2,gR=rw+xs/2;const ps=upPs(X);let L=gL,R=gR,d0=0,d1=0;gm.set(X,{list,sides,gL,gR,L,R,d0,d1,ps,xs});
+    if(ps.length===2){const e0=geo(ps[0]),e1=geo(ps[1]);d0=Math.max((CW+GX)/2,e0.list.length?gL-CW/2:0);d1=Math.max((CW+GX)/2,e1.list.length?gR-CW/2:0);
+      const need=e0.R+GX+e1.L;if(d0+d1<need){const add=(need-d0-d1)/2;d0+=add;d1+=add;}
+      L=Math.max(gL,d0+e0.L);R=Math.max(gR,d1+e1.R);}
+    else if(ps.length===1){const e0=geo(ps[0]);L=Math.max(gL,e0.L);R=Math.max(gR,e0.R);}
+    const g={list,sides,gL,gR,L,R,d0,d1,ps,xs};gm.set(X,g);return g;}
+  function placeUnit(X,cx,l){const g=geo(X),y=-l*RH;
+    placeRow(g.list,g.sides,cx-g.gL,y,{w:g.xs,place:c=>{
+      if(X!==F){put(X,c-CW/2,y);return;}
+      const ps=fParts();const bw=(1+ps.length)*CW+ps.length*GX;const bl=c-bw/2;put(F,bl,0);
+      ps.forEach((q,i)=>{if(put(q,bl+(i+1)*(CW+GX),0)){nodes.get(q).partner=true;spouseEdges.push({a:F,b:q,ex:exOf(F,q)});}});
+      placeKids(F,c,0);}});
+    if(g.ps.length===2){placeUnit(g.ps[0],cx-g.d0,l+1);placeUnit(g.ps[1],cx+g.d1,l+1);spouseEdges.push({a:g.ps[0],b:g.ps[1],ex:exOf(g.ps[0],g.ps[1])});}
+    else if(g.ps.length===1)placeUnit(g.ps[0],cx,l+1);}
   placeUnit(F,0,0);
   // nothing may overlap: in each row, push cards apart outward from the centered person (or the row's middle),
   // carrying each person's children and grandchildren along with them
@@ -1213,7 +1233,7 @@ function mbarSync(){const bar=$('mbar');if(!bar)return;const hist=S.hist||[];
   hd.addEventListener('click',()=>{if(isPhone())as.classList.toggle('full');});})();
 
 /* ---------- themes: quick picker (toolbar Look button on a computer, Look section in the phone menu) ---------- */
-const SKINS=[['oak','Oak','Light wood, calm','linear-gradient(135deg,#FBFAF8,#EFE5D6)'],['garden','Garden','Leaves and vines','radial-gradient(circle at 15% 20%,#97C459 0 12%,transparent 13%),radial-gradient(circle at 85% 80%,#639922 0 14%,transparent 15%),#EAF3DE'],['paper','Paper','Crisp and minimal','#FFFFFF']];
+const SKINS=[['oak','Oak','Light wood, calm','linear-gradient(135deg,#FBFAF8,#EFE5D6)'],['garden','Garden','Leaves and vines','radial-gradient(circle at 15% 20%,#97C459 0 12%,transparent 13%),radial-gradient(circle at 85% 80%,#639922 0 14%,transparent 15%),#EAF3DE'],['paper','Black & white','Symbols instead of colors','repeating-linear-gradient(90deg,#F6F5F1 0 18px,#161615 18px 20px,#F6F5F1 20px 38px),#F6F5F1']];
 export function setSkin(k){document.documentElement.dataset.skin=k;try{localStorage.setItem('gft-skin',k);}catch(e){}window.dispatchEvent(new Event('resize'));document.querySelectorAll('.skin-pick button[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.skin===k)));}
 export function skinPicker(){const cur=document.documentElement.dataset.skin||'oak';const box=h('div',{class:'skin-pick'});
   for(const[k,name,sub,bg]of SKINS)box.append(h('button',{type:'button','data-skin':k,'aria-pressed':String(k===cur),onclick:()=>setSkin(k)},h('span',{class:'sw',style:'background:'+bg}),h('span',{text:name}),h('small',{text:sub})));

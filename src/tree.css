@@ -475,3 +475,39 @@ form.edit .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-s
 @media (max-width:820px){.goto{padding:7px 12px;font-size:12.5px}}
 .card .nm{-webkit-line-clamp:3;font-size:14px;line-height:1.18}
 .card .tx{gap:1px}
+
+/* ---------- Black & white theme (skin "paper"): off-white page, black ink, relationships shown by symbols and border styles ---------- */
+:root[data-skin="paper"]{--bg:#F6F5F1;--surface:#FFFFFF;--band:#EEEDE8;--wood:#EEEDE8;--ink:#161615;--muted:#5E5D59;--line:#DAD8D2;--wood-line:#A9A7A0;--accent:#161615;--accent-soft:#E9E8E3;
+  --td-bg:#FFFFFF;--td-bd:#161615;--td-tx:#161615;--tn-bg:#FFFFFF;--tn-bd:#2E2E2C;--tn-tx:#161615;--t1-bg:#FFFFFF;--t1-bd:#4A4A47;--t1-tx:#161615;--t2-bg:#FFFFFF;--t2-bd:#6B6A66;--t2-tx:#161615;--t3-bg:#FFFFFF;--t3-bd:#8E8D88;--t3-tx:#161615;
+  --l0:#161615;--l1:#3A3A37;--l2:#5E5D59;--l3:#7A7974;--l4:#9A9993;--direct:#FFFFFF}
+@media (prefers-color-scheme:dark){:root[data-skin="paper"]:not([data-theme="light"]){--bg:#121211;--surface:#1A1A19;--band:#1F1F1D;--wood:#1F1F1D;--ink:#EDEDEA;--muted:#A3A29D;--line:#33332F;--wood-line:#5A5955;--accent:#EDEDEA;--accent-soft:#262624;
+  --td-bg:#1A1A19;--td-bd:#EDEDEA;--td-tx:#EDEDEA;--tn-bg:#1A1A19;--tn-bd:#CFCFCA;--tn-tx:#EDEDEA;--t1-bg:#1A1A19;--t1-bd:#AEADA8;--t1-tx:#EDEDEA;--t2-bg:#1A1A19;--t2-bd:#8E8D88;--t2-tx:#EDEDEA;--t3-bg:#1A1A19;--t3-bd:#6E6D69;--t3-tx:#EDEDEA}}
+:root[data-skin="paper"] .cm-relation .card:is(.t-direct,.t-near,.t-c1,.t-c2,.t-c3){background:var(--surface);box-shadow:none;border-width:1.5px;border-style:solid;border-color:var(--tbd)}
+:root[data-skin="paper"] .cm-relation .card.t-direct{border-width:2.5px}
+:root[data-skin="paper"] .cm-relation .card.t-c2{border-style:dashed}
+:root[data-skin="paper"] .cm-relation .card.t-c3{border-style:dotted;border-width:2px}
+:root[data-skin="paper"] .cm-relation .card.t-married{background:var(--surface);border:1px dashed var(--wood-line)}
+:root[data-skin="paper"] .cm-relation .card::after{position:absolute;right:10px;bottom:8px;font-size:15px;line-height:1;color:var(--ink);font-family:var(--f-ui)}
+:root[data-skin="paper"] .cm-relation .card.t-direct::after{content:"●"}
+:root[data-skin="paper"] .cm-relation .card.t-near::after{content:"◆"}
+:root[data-skin="paper"] .cm-relation .card.t-c1::after{content:"①"}
+:root[data-skin="paper"] .cm-relation .card.t-c2::after{content:"②"}
+:root[data-skin="paper"] .cm-relation .card.t-c3::after{content:"③"}
+:root[data-skin="paper"] .cm-relation .card.t-married::after{content:"○";color:var(--muted)}
+:root[data-skin="paper"] .card .rel{color:var(--ink)}
+:root[data-skin="paper"] .card .av{background-color:var(--bg);color:var(--ink);box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--wood-line)}
+:root[data-skin="paper"] .card.focus{box-shadow:0 0 0 4px var(--accent-soft),0 0 0 5px var(--ink)}
+/* lines: the direct line heavy and dark, everyone else lighter */
+:root[data-skin="paper"] .cm-relation .tc-direct{--lc:var(--ink)}
+:root[data-skin="paper"] .cm-relation :is(.tc-near,.tc-c1){--lc:#5E5D59}
+:root[data-skin="paper"] .cm-relation :is(.tc-c2,.tc-c3,.tc-married){--lc:#9A9993}
+:root[data-skin="paper"] #links path.tc-direct{stroke-width:2.8}
+:root[data-skin="paper"] #links path:is(.tc-c2,.tc-c3,.tc-married){stroke-width:1.6}
+/* key: show the symbols and border styles */
+:root[data-skin="paper"] .lg-sw:is(.sw-t-direct,.sw-t-near,.sw-t-c1,.sw-t-c2,.sw-t-c3,.sw-married){background:var(--surface)!important;position:relative;display:grid;place-items:center;font-size:10px;line-height:1;color:var(--ink);width:22px}
+:root[data-skin="paper"] .lg-sw.sw-t-direct{border:2.5px solid var(--ink)!important}:root[data-skin="paper"] .lg-sw.sw-t-direct::after{content:"●"}
+:root[data-skin="paper"] .lg-sw.sw-t-near{border:1.5px solid var(--tn-bd)!important}:root[data-skin="paper"] .lg-sw.sw-t-near::after{content:"◆"}
+:root[data-skin="paper"] .lg-sw.sw-t-c1{border:1.5px solid var(--t1-bd)!important}:root[data-skin="paper"] .lg-sw.sw-t-c1::after{content:"①"}
+:root[data-skin="paper"] .lg-sw.sw-t-c2{border:1.5px dashed var(--t2-bd)!important}:root[data-skin="paper"] .lg-sw.sw-t-c2::after{content:"②"}
+:root[data-skin="paper"] .lg-sw.sw-t-c3{border:2px dotted var(--t3-bd)!important}:root[data-skin="paper"] .lg-sw.sw-t-c3::after{content:"③"}
+:root[data-skin="paper"] .lg-sw.sw-married{border:1px dashed var(--wood-line)!important}:root[data-skin="paper"] .lg-sw.sw-married::after{content:"○";color:var(--muted)}
