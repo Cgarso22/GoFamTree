@@ -7,7 +7,7 @@
 export function makeExplore(o){
   // o: {stage, canvas, svg, getL, getScale, CW, CH, name(id), label(id), go(id)}
   const store={get:(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v==='1';}catch(e){return d;}},set:(k,v)=>{try{localStorage.setItem(k,v?'1':'0');}catch(e){}}};
-  let lensOn=store.get('gft-lens',true), mapOn=store.get('gft-map',true);
+  let lensOn=store.get('gft-lens',false), mapOn=store.get('gft-map',true);
   const el=(tag,attrs,html)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{}))e.setAttribute(k,v);if(html!=null)e.innerHTML=html;return e;};
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -17,11 +17,9 @@ export function makeExplore(o){
   const mm=el('div',{id:'minimap'},'<div class="mm-head"><span>Map</span><label class="mm-tog"><input type="checkbox"> Magnifier</label><button class="mm-x" aria-label="Hide map">×</button></div><div class="mm-body"><canvas></canvas><div class="mm-view"></div></div>');
   const mmShow=el('button',{id:'mmShow',class:'btn small'},'Show map');
   document.body.append(tip,pop,lens,mm,mmShow);
-  const lensIn=lens.querySelector('.lens-in'),lensCap=lens.querySelector('.lens-cap');
+  const lensIn=lens.querySelector('.lens-in'),lensCap=lens.querySelector('.lens-cap'),lensDot=lens.querySelector('.lens-dot');
   const mmBody=mm.querySelector('.mm-body'),mmCanvas=mm.querySelector('canvas'),mmView=mm.querySelector('.mm-view'),lensBox=mm.querySelector('input');
-  lensBox.checked=lensOn;
-  lensBox.onchange=()=>{lensOn=lensBox.checked;store.set('gft-lens',lensOn);if(!lensOn)lens.hidden=true;};
-  mm.querySelector('.mm-x').onclick=()=>{mapOn=false;store.set('gft-map',false);layoutMap();};
+    mm.querySelector('.mm-x').onclick=()=>{mapOn=false;store.set('gft-map',false);layoutMap();};
   mmShow.onclick=()=>{mapOn=true;store.set('gft-map',true);layoutMap();};
 
   let clone=null, mmScale=1, active=null; // active = currently lit branch {key,parents,kids}
@@ -85,30 +83,62 @@ export function makeExplore(o){
   o.canvas.addEventListener('pointerover',e=>{const c=e.target.closest?.('.card');if(!c||!pop.hidden)return;paint({person:c.dataset.id,parents:[],kids:[]},'pl');});
   o.canvas.addEventListener('pointerout',e=>{const c=e.target.closest?.('.card');if(!c||c.contains(e.relatedTarget))return;clearPaint('pl');});
 
-  /* ----- magnifier ----- */
-  const LW=340,LH=230;
+  /* ----- magnifier -----
+     Turn it on or off with the Magnifier button by the zoom buttons (or the M key). − and + change how strong it is.
+     With a mouse it follows the pointer; on a phone, press and hold on the tree and slide your finger. */
+  const LEVELS=[1.5,2,3,4];let lvl=(()=>{try{const v=+localStorage.getItem('gft-lens-level');return LEVELS.includes(v)?v:2;}catch(e){return 2;}})();
+  const dims=()=>innerWidth<600?{w:Math.min(300,innerWidth-24),h:190}:{w:340,h:230};
   function ensureClone(){if(clone)return;
     clone=o.canvas.cloneNode(true);clone.removeAttribute('id');clone.style.transform='';clone.classList.add('lens-canvas');
     const s=clone.querySelector('svg');if(s){s.removeAttribute('id');s.querySelectorAll('path.hit').forEach(p=>p.remove());}
+    clone.querySelectorAll('.gtab,.goto').forEach(b=>b.remove());
     clone.querySelectorAll('button,[tabindex]').forEach(b=>b.setAttribute('tabindex','-1'));
     lensIn.replaceChildren(clone);if(active)paint(active,'br');}
   function nearest(cx,cy){const L=o.getL();let best=null,bd=Infinity;
     for(const n of L.nodes.values()){const dx=Math.max(n.x-cx,0,cx-(n.x+o.CW)),dy=Math.max(n.y-cy,0,cy-(n.y+o.CH));const d=dx*dx+dy*dy;if(d<bd){bd=d;best=n;}}
     return best;}
-  o.stage.addEventListener('pointermove',e=>{
-    if(e.pointerType!=='mouse'||!lensOn||!pop.hidden||o.stage.classList.contains('dragging')){lens.hidden=true;return;}
-    const sc=o.getScale(),L=o.getL();if(!L||sc>=0.85){lens.hidden=true;return;}
-    const r=o.canvas.getBoundingClientRect(),cx=(e.clientX-r.left)/sc,cy=(e.clientY-r.top)/sc;
+  function showLens(px,py,touch){const sc=o.getScale(),L=o.getL();if(!L){lens.hidden=true;return;}
+    const r=o.canvas.getBoundingClientRect(),cx=(px-r.left)/sc,cy=(py-r.top)/sc;
     if(cx<0||cy<0||cx>L.w||cy>L.h){lens.hidden=true;return;}
-    ensureClone();const M=1;
+    ensureClone();const{w:LW,h:LH}=dims();const M=sc*lvl;
+    lens.style.width=LW+'px';lensIn.style.width=LW+'px';lensIn.style.height=LH+'px';lensDot.style.left=LW/2+'px';lensDot.style.top=LH/2+'px';
     lensIn.firstChild.style.transform=`translate(${LW/2-cx*M}px,${LH/2-cy*M}px) scale(${M})`;
-    const n=nearest(cx,cy);lensCap.textContent=n?'Near '+o.name(n.id):'';
-    // sit above the pointer (the branch note sits below it); flip below if there is no room
-    lens.hidden=false;let x=e.clientX-LW/2,y=e.clientY-LH-24-36;if(y<8)y=e.clientY+150;x=Math.min(Math.max(8,x),innerWidth-LW-8);
-    lens.style.left=Math.max(8,x)+'px';lens.style.top=Math.max(8,y)+'px';});
-  o.stage.addEventListener('pointerleave',()=>{lens.hidden=true;});
-  o.stage.addEventListener('pointerdown',()=>{lens.hidden=true;});
+    const n=nearest(cx,cy);lensCap.textContent=(n?'Near '+o.name(n.id):'')+'  ·  '+lvl+'×';
+    lens.hidden=false;const gap=touch?70:60;let x=px-LW/2,y=py-LH-24-gap;if(y<8)y=py+(touch?80:150);x=Math.min(Math.max(8,x),innerWidth-LW-8);
+    lens.style.left=Math.max(8,x)+'px';lens.style.top=Math.max(8,y)+'px';}
+  o.stage.addEventListener('pointermove',e=>{
+    if(e.pointerType!=='mouse'||!lensOn||!pop.hidden||o.stage.classList.contains('dragging')){if(e.pointerType==='mouse')lens.hidden=true;return;}
+    showLens(e.clientX,e.clientY,false);});
+  o.stage.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')lens.hidden=true;});
+  o.stage.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')lens.hidden=true;});
   o.stage.addEventListener('wheel',()=>{lens.hidden=true;},{passive:true});
+  // phones: press and hold to magnify, slide to move it, lift to close
+  let hold=null,holding=false,swallow=false;
+  o.stage.addEventListener('touchstart',e=>{if(!lensOn||e.touches.length!==1||e.target.closest('.xlink,.gtab,.goto,#crumbs'))return;const t=e.touches[0];
+    hold={x:t.clientX,y:t.clientY,timer:setTimeout(()=>{holding=true;swallow=true;showLens(hold.x,hold.y,true);},380)};},{passive:true});
+  o.stage.addEventListener('touchmove',e=>{const t=e.touches[0];if(holding){e.preventDefault();showLens(t.clientX,t.clientY,true);return;}
+    if(hold&&Math.hypot(t.clientX-hold.x,t.clientY-hold.y)>8){clearTimeout(hold.timer);hold=null;}},{passive:false});
+  const endHold=()=>{if(hold)clearTimeout(hold.timer);hold=null;if(holding){holding=false;lens.hidden=true;}};
+  o.stage.addEventListener('touchend',endHold);o.stage.addEventListener('touchcancel',endHold);
+  o.stage.addEventListener('click',e=>{if(swallow){swallow=false;e.stopPropagation();e.preventDefault();}},true);
+  o.stage.addEventListener('contextmenu',e=>{if(holding||swallow)e.preventDefault();});
+  // controls beside the zoom buttons
+  const magBtn=el('button',{class:'btn small mag-btn',id:'magBtn',type:'button','aria-pressed':String(lensOn),title:'Magnifier (M)'},'<span class="mag-ico" aria-hidden="true"></span><span class="mag-t">Magnifier</span>');
+  const magLess=el('button',{class:'btn small',type:'button','aria-label':'Weaker magnifier'},'−');
+  const magOut=el('span',{class:'mag-lvl','aria-live':'polite'});
+  const magMore=el('button',{class:'btn small',type:'button','aria-label':'Stronger magnifier'},'+');
+  const magGrp=el('span',{class:'mag-ctl',role:'group','aria-label':'Magnifier strength'});magGrp.append(magLess,magOut,magMore);
+  const anchorEl=document.getElementById('zoomIn');if(anchorEl)anchorEl.after(magBtn,magGrp);
+  function syncMag(){magBtn.setAttribute('aria-pressed',String(lensOn));magBtn.querySelector('.mag-t').textContent=lensOn?'Magnifier on':'Magnifier';
+    magGrp.hidden=!lensOn;magOut.textContent=lvl+'×';magLess.disabled=lvl===LEVELS[0];magMore.disabled=lvl===LEVELS[LEVELS.length-1];lensBox.checked=lensOn;}
+  function setLens(v){lensOn=v;store.set('gft-lens',v);if(!v)lens.hidden=true;syncMag();}
+  function setLvl(d){const i=Math.max(0,Math.min(LEVELS.length-1,LEVELS.indexOf(lvl)+d));lvl=LEVELS[i];try{localStorage.setItem('gft-lens-level',lvl);}catch(e){}syncMag();
+    if(matchMedia('(hover:none)').matches)return;}
+  magBtn.onclick=()=>setLens(!lensOn);magLess.onclick=()=>setLvl(-1);magMore.onclick=()=>setLvl(1);
+  lensBox.onchange=()=>setLens(lensBox.checked);
+  document.addEventListener('keydown',e=>{if(e.target.closest?.('input,textarea,select,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey)return;
+    if(e.key==='m'||e.key==='M')setLens(!lensOn);else if(lensOn&&(e.key===']'||e.key==='='))setLvl(1);else if(lensOn&&(e.key==='['||e.key==='-'))setLvl(-1);});
+  syncMag();
 
   /* ----- mini-map ----- */
   const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
