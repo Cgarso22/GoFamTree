@@ -2,7 +2,9 @@
 import { createClient } from '@supabase/supabase-js';
 import './tree.css';
 import './site.css';
-import { startTree, refreshPanel, printTree, focusName } from './tree.js';
+// theme: Oak (default), Garden or Paper, remembered on this device
+(() => { let k = 'oak'; try { k = localStorage.getItem('gft-skin') || 'oak'; } catch (e) {} document.documentElement.dataset.skin = k; })();
+import { startTree, refreshPanel, printTree, branchOptions, focusName } from './tree.js';
 import { findFace } from './faces.js';
 
 const SB_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -438,6 +440,15 @@ function accountModal(m, mems) {
   modal(h('h2', { text: 'Account' }),
     h('p', { class: 'm-sub', text: 'Signed in as ' + session.user.email + ' · ' + m.role }),
     switcher,
+    h('h3', { text: 'Look' }),
+    (() => { const cur = document.documentElement.dataset.skin || 'oak';
+      const sk = [['oak', 'Oak', 'Light wood, calm', 'linear-gradient(135deg,#FBFAF8,#EFE5D6)'], ['garden', 'Garden', 'Leaves and vines', 'radial-gradient(circle at 15% 20%,#97C459 0 12%,transparent 13%),radial-gradient(circle at 85% 80%,#639922 0 14%,transparent 15%),#EAF3DE'], ['paper', 'Paper', 'Crisp and minimal', '#FFFFFF']];
+      const box = h('div', { class: 'skin-pick' });
+      for (const [k, name, sub, bg] of sk) box.append(h('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: e => {
+          document.documentElement.dataset.skin = k; try { localStorage.setItem('gft-skin', k); } catch (er) {}
+          box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); window.dispatchEvent(new Event('resize')); } },
+        h('span', { class: 'sw', style: 'background:' + bg }), h('span', { text: name }), h('small', { text: sub })));
+      return box; })(),
     h('div', { class: 'row', style: 'margin-top:14px;gap:8px;display:flex;flex-wrap:wrap' },
       h('button', { class: 'btn', text: 'My contact info', onclick: () => myContactModal() }),
       h('button', { class: 'btn', text: 'My privacy', onclick: () => privacyModal(m.family_id, m.person_id) }),
@@ -622,11 +633,16 @@ function printModal(famName) {
   const who = focusName() || 'this person';
   const cous = h('select', { name: 'cousins' }, [['0', 'Direct line and siblings'], ['1', 'Up to first cousins'], ['2', 'Up to second cousins'], ['3', 'Up to third cousins'], ['4', 'Up to fourth cousins'], ['9', 'Everyone on that side']]
     .map(([v, t]) => h('option', { value: v, selected: v === '1' }, t)));
+  const br = branchOptions();
+  const brSel = h('select', { name: 'branch' }, [...br.map(b => h('option', { value: b.id }, b.label)), br.length > 1 ? h('option', { value: 'all' }, 'Every branch, one after another') : null].filter(Boolean));
   const opt = (name, value, label, sub, checked) => h('label', { class: 'pr-opt' }, h('input', { type: 'radio', name, value, checked }),
     h('span', null, h('strong', { text: label }), h('span', { class: 'm-sub', text: sub })));
   const form = h('form', { class: 'gate-form' },
     h('h3', { text: 'What to print' }),
-    opt('what', 'family', who + '’s family', 'Their ancestors back 5 generations, plus brothers, sisters, children and grandchildren.', true),
+    opt('what', 'family', who + '’s tree, as you’ve grown it', 'Exactly the branches you’ve opened in the centered view.', true),
+    opt('what', 'generations', 'By generation', 'One row per generation (great-grandparents, grandparents, parents and so on), with every relative and partner in it. Families stay together.'),
+    br.length ? opt('what', 'branch', 'One family branch', 'A grandparent or great-grandparent couple and all their descendants, colored like the screen.') : null,
+    br.length ? h('label', { class: 'pr-sub' }, 'Which branch', brSel) : null,
     opt('what', 'ancestors', who + '’s ancestors', 'A classic pedigree chart: parents, grandparents and great-grandparents.'),
     opt('what', 'father', who + '’s father’s side', 'The paternal line, with as many cousins as you choose below.'),
     opt('what', 'mother', who + '’s mother’s side', 'The maternal line, with as many cousins as you choose below.'),
@@ -634,13 +650,13 @@ function printModal(famName) {
     opt('what', 'everyone', 'Everyone', 'Every branch, cousin and in-law in the tree, oldest generations on the left.'),
     h('h3', { text: 'Size' }),
     opt('size', 'one', 'One page', 'Everything shrunk to fit a single sheet. Best for the smaller charts.', true),
-    opt('size', 'poster', 'Large, across several pages', 'Full-size boxes split over several sheets you tape together. Best for “Everyone.”'),
+    opt('size', 'poster', 'Large', 'Full-size boxes across several sheets you tape together. “By generation” gets one page per generation instead.'),
     h('h3', { text: 'Paper' }),
     opt('paper', 'letter', 'Letter (8½ × 11)', 'Any home printer.', true),
     opt('paper', 'tabloid', 'Tabloid (11 × 17)', 'Bigger and easier to read. Most print shops and office printers can do it.'),
     h('button', { class: 'btn primary', type: 'submit', text: 'Open printable version' }),
     h('p', { class: 'm-sub', text: 'It opens in a new tab. From there, print it or choose “Save as PDF.” To print someone else’s family, center the tree on them first.' }));
-  form.onsubmit = e => { e.preventDefault(); const fd = new FormData(form); printTree(fd.get('what'), fd.get('size'), famName, fd.get('paper'), { cousins: +fd.get('cousins') }); closeModal(); };
+  form.onsubmit = e => { e.preventDefault(); const fd = new FormData(form); printTree(fd.get('what'), fd.get('size'), famName, fd.get('paper'), { cousins: +fd.get('cousins'), branch: fd.get('branch') }); closeModal(); };
   modal(h('h2', { text: 'Print the family tree' }), form);
 }
 

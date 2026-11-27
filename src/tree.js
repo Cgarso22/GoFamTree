@@ -162,59 +162,84 @@ function relation(F,Pid,AF){
 }
 
 /* ---------- layout ---------- */
-function layout(F){
-  const nodes=new Map(), edges=[], spouseEdges=[];
-  const put=(id,x,y)=>{if(nodes.has(id))return false;nodes.set(id,{id,x,y});return true;};
+/* ---------- centered view: a tree you grow ----------
+   It starts small (you, partners, children, brothers and sisters, parents, grandparents). The + tabs on a card open
+   more: parents above, brothers and sisters beside, children below. Each choice is a key in S.grow:
+   up:<id> shows id's parents, sib:<id> shows id's brothers and sisters, down:<id> shows id's children. */
+function growKeys(F){if(S.growFor!==F||!S.grow){S.growFor=F;S.grow=new Set(['up:'+F,'down:'+F,'sib:'+F,...parentsOf(F).filter(p=>P(p)).map(p=>'up:'+p)]);}return S.grow;}
+function growInfo(F){growKeys(F);const G=k=>S.grow.has(k);const anc=new Map();const side=new Map([[F,0]]);
+  (function walk(id,l){if(!G('up:'+id))return;parentsOf(id).filter(p=>P(p)).forEach((p,i)=>{if(!anc.has(p)){anc.set(p,l+1);side.set(p,i===0?-1:1);walk(p,l+1);}});})(F,0);
+  return{G,anc,side};}
+function layout(F){const{G,anc,side}=growInfo(F);
+  const nodes=new Map(),edges=[],spouseEdges=[];const put=(id,x,y)=>{if(nodes.has(id))return false;nodes.set(id,{id,x,y});return true;};
+  const exOf=(a,b)=>{const u=unionsOf(a).find(u=>other(u,a)===b);return !!(u&&['divorced','ended'].includes(u.status));};
+  const line=new Set([F,...anc.keys()]);
+  const upPs=id=>G('up:'+id)?parentsOf(id).filter(p=>P(p)):[];
+  const sibsOf=id=>G('sib:'+id)?siblingsOf(id).filter(x=>P(x)&&!line.has(x)):[];
+  const partners=id=>spousesOf(id).filter(x=>P(x)&&!line.has(x));
+  const kidsOf=id=>G('down:'+id)?kidsByMarriage([id,...partners(id)]).filter(k=>P(k)&&!line.has(k)):[];
+  const dw=new Map();
+  function descW(id){if(dw.has(id))return dw.get(id);dw.set(id,CW);const b=1+partners(id).length;const bw=b*CW+(b-1)*GX;
+    const ks=kidsOf(id);const kw=ks.length?ks.reduce((t,k)=>t+descW(k),0)+GX*(ks.length-1):0;const w=Math.max(bw,kw);dw.set(id,w);return w;}
+  // a person on the direct line, with any brothers and sisters that have been opened beside them
+  const members=X=>{const sb=sibsOf(X);if(X===F){const fy=+yearOf(P(F).born)||0;const older=sb.filter(x=>fy&&(+yearOf(P(x).born)||0)<=fy).reverse(),younger=sb.filter(x=>!older.includes(x));return[...older.reverse(),X,...younger];}
+    return side.get(X)<0?[...sb.slice().reverse(),X]:[X,...sb];};
+  const memW=(X,m)=>m===X?(X===F?descW(F):CW):descW(m);
+  const grpW=X=>{const ms=members(X);return ms.reduce((t,m)=>t+memW(X,m),0)+GX*2*(ms.length-1);};
   const aw=new Map();
-  function ancW(id,l){const k=id+'|'+l;if(aw.has(k))return aw.get(k);const ps=l<MAXUP?parentsOf(id):[];
-    let w=CW;if(ps.length){w=Math.max(CW,ps.reduce((s,p)=>s+ancW(p,l+1),0)+GX*(ps.length-1));}aw.set(k,w);return w;}
-  function placeAnc(id,l,left){const ps=l<MAXUP?parentsOf(id):[];const w=ancW(id,l);let cx;
-    if(ps.length){const tot=ps.reduce((s,p)=>s+ancW(p,l+1),0)+GX*(ps.length-1);let cur=left+(w-tot)/2;const cs=[];
-      for(const p of ps){cs.push(placeAnc(p,l+1,cur));cur+=ancW(p,l+1)+GX;}cx=cs.reduce((a,b)=>a+b,0)/cs.length;
-      edges.push({parents:ps,kid:id});
-      if(ps.length===2){const u=[...S.unions.values()].find(u=>(u.a===ps[0]&&u.b===ps[1])||(u.a===ps[1]&&u.b===ps[0]));
-        spouseEdges.push({a:ps[0],b:ps[1],ex:u&&['divorced','ended'].includes(u.status)});}}
-    else cx=left+w/2;
-    if(l>0)put(id,cx-CW/2,-l*RH);return cx;}
-  const fcx=placeAnc(F,0,0);const fx=fcx-CW/2;
-  const SIBDOWN=2; // show brothers' and sisters' children and grandchildren
-  const sp=spousesOf(F).filter(s=>!nodes.has(s));
-  const sibs=siblingsOf(F).filter(s=>!nodes.has(s)&&!sp.includes(s));
-  const fy=+yearOf(P(F).born)||0;const older=sibs.filter(s=>(+yearOf(P(s).born)||0)<=fy&&fy).reverse(),younger=sibs.filter(s=>!older.includes(s));
-  // widths of each person's block (them + partners) and everything below it
-  const dw=new Map();const reserved=new Set([F,...sp,...sibs]);
-  const blockOf=id=>id===F?[F,...sp]:[id,...spousesOf(id).filter(s=>s!==F&&!reserved.has(s)&&!nodes.has(s))];
-  function kidsOf(id,d,max){return d<max?childrenOf(id).filter(k=>!reserved.has(k)):[];}
-  function descW(id,d,max){const key=id+'|'+d+'|'+max;if(dw.has(key))return dw.get(key);const b=blockOf(id).length;const bw=b*CW+(b-1)*GX;
-    const ks=kidsOf(id,d,max);const kw=ks.length?ks.reduce((s,k)=>s+descW(k,d+1,max),0)+GX*(ks.length-1):0;const w=Math.max(bw,kw);dw.set(key,w);return w;}
-  function placeKids(id,d,center,max){const ks=kidsOf(id,d,max).filter(k=>!nodes.has(k));if(!ks.length)return;
-    const kw=ks.reduce((s,k)=>s+descW(k,d+1,max),0)+GX*(ks.length-1);let cur=center-kw/2;
-    ks.forEach((k,ki)=>{const w=descW(k,d+1,max);const raw=blockOf(k).filter(x=>!nodes.has(x));const bw=raw.length*CW+(raw.length-1)*GX;
-      // partners go on the outer side, so brothers and sisters stay next to each other
-      const left=ks.length>1&&ki<Math.floor(ks.length/2);const blk=left?[...raw.slice(1).reverse(),k]:raw;
-      const bl=cur+(w-bw)/2;let kx=bl;blk.forEach((x,i)=>{const xx=bl+i*(CW+GX);put(x,xx,(d+1)*RH);if(x===k)kx=xx;
-        else{const u=unionsOf(k).find(u=>other(u,k)===x);spouseEdges.push({a:k,b:x,ex:u&&['divorced','ended'].includes(u.status)});}});
-      const ps=parentsOf(k).filter(p=>nodes.has(p));edges.push({parents:ps.length?ps:[id],kid:k});
-      placeKids(k,d+1,blk.length>1?bl+bw/2:kx+CW/2,max);cur+=w+GX;});}
-  // the centered person, their partners to the right, their children below
-  put(F,fx,0);
-  sp.forEach((s,i)=>{put(s,fx+(i+1)*(CW+GX),0);const u=unionsOf(F).find(u=>other(u,F)===s);spouseEdges.push({a:F,b:s,ex:u&&['divorced','ended'].includes(u.status)});});
-  const fbw=(1+sp.length)*CW+sp.length*GX,fc=fx+fbw/2,fw=Math.max(fbw,descW(F,0,MAXDOWN));
-  placeKids(F,0,sp.length?fc:fx+CW/2,MAXDOWN);
-  // brothers and sisters on either side, each with their own family below them
-  const placeSib=(s,unitLeft,onLeft)=>{const w=descW(s,0,SIBDOWN);const raw=blockOf(s);const bw=raw.length*CW+(raw.length-1)*GX;
-    const blk=onLeft?[...raw.slice(1).reverse(),s]:raw;const bl=unitLeft+(w-bw)/2;let sx=bl;
-    blk.forEach((x,i)=>{const xx=bl+i*(CW+GX);put(x,xx,0);if(x===s)sx=xx;else{const u=unionsOf(s).find(u=>other(u,s)===x);spouseEdges.push({a:s,b:x,ex:u&&['divorced','ended'].includes(u.status)});}});
-    placeKids(s,0,blk.length>1?bl+bw/2:sx+CW/2,SIBDOWN);return w;};
-  let cur=fc-fw/2-GX*2;for(const s of older){const w=descW(s,0,SIBDOWN);placeSib(s,cur-w,true);cur-=w+GX*2;}
-  cur=fc+fw/2+GX*2;for(const s of younger){const w=placeSib(s,cur,false);cur+=w+GX*2;}
-  for(const s of sibs){const ps=parentsOf(s).filter(p=>nodes.has(p));if(ps.length)edges.push({parents:ps,kid:s});}
-  // normalize
+  function unitW(X){if(aw.has(X))return aw.get(X);aw.set(X,CW);const ps=upPs(X);const pw=ps.length?ps.reduce((t,p)=>t+unitW(p),0)+GX*(ps.length-1):0;const w=Math.max(grpW(X),pw);aw.set(X,w);return w;}
+  function placeBlock(id,center,y,outerLeft){const raw=[id,...partners(id)].filter(x=>!nodes.has(x));const bw=raw.length*CW+(raw.length-1)*GX;
+    const blk=outerLeft?[...raw.slice(1).reverse(),id]:raw;const bl=center-bw/2;let ix=bl;
+    blk.forEach((x,i)=>{const xx=bl+i*(CW+GX);put(x,xx,y);if(x===id)ix=xx;else{nodes.get(x).partner=true;spouseEdges.push({a:id,b:x,ex:exOf(id,x)});}});
+    return blk.length>1?bl+bw/2:ix+CW/2;}
+  function placeKids(id,center,y){const ks=kidsOf(id).filter(k=>!nodes.has(k));if(!ks.length)return;
+    const kw=ks.reduce((t,k)=>t+descW(k),0)+GX*(ks.length-1);let cur=center-kw/2;
+    ks.forEach((k,ki)=>{const w=descW(k);const c=placeBlock(k,cur+w/2,y+RH,ks.length>1&&ki<Math.floor(ks.length/2));
+      edges.push({parents:parentsOf(k).filter(p=>nodes.has(p)),kid:k});placeKids(k,c,y+RH);cur+=w+GX;});}
+  function placeUnit(X,left,l){const w=unitW(X),mid=left+w/2,y=-l*RH;
+    const ms=members(X);const gw=grpW(X);let cur=mid-gw/2;
+    for(const m of ms){const mw=memW(X,m);
+      if(m===X){if(X===F){const c=placeBlock(F,cur+mw/2,0,false);placeKids(F,c,0);}else put(X,cur+mw/2-CW/2,y);}
+      else{const c=placeBlock(m,cur+mw/2,y,cur+mw/2<mid);placeKids(m,c,y);}
+      cur+=mw+GX*2;}
+    const ps=upPs(X);if(ps.length){const pw=ps.reduce((t,p)=>t+unitW(p),0)+GX*(ps.length-1);let pc=mid-pw/2;
+      for(const p of ps){placeUnit(p,pc,l+1);pc+=unitW(p)+GX;}
+      if(ps.length===2)spouseEdges.push({a:ps[0],b:ps[1],ex:exOf(ps[0],ps[1])});}}
+  placeUnit(F,0,0);
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for(const n of nodes.values()){minX=Math.min(minX,n.x);minY=Math.min(minY,n.y);maxX=Math.max(maxX,n.x+CW);maxY=Math.max(maxY,n.y+CH);}
   const PAD=60,LBL=110;for(const n of nodes.values()){n.x+=-minX+PAD+LBL;n.y+=-minY+PAD;}
-  return{nodes,edges,spouseEdges,w:maxX-minX+PAD*2+LBL,h:maxY-minY+PAD*2,y0:-minY+PAD};
+  return{nodes,edges,spouseEdges,w:maxX-minX+PAD*2+LBL,h:maxY-minY+PAD*2,y0:-minY+PAD,grow:true};
 }
+// which + / − tabs a card gets in the centered view
+function growTabs(id){const F=S.focus;const{G,anc,side}=growInfo(F);const onLine=id===F||anc.has(id);const shown=x=>L?.nodes.has(x);const out=[];
+  if(onLine){const ps=parentsOf(id).filter(p=>P(p));
+    if(ps.length&&!G('up:'+id))out.push({pos:'top',k:'up:'+id,add:true,t:'Show parents'});
+    else if(ps.length&&ps.some(shown))out.push({pos:'top',k:'up:'+id,add:false,t:'Hide parents and everyone above'});
+    const sb=siblingsOf(id).filter(x=>P(x));const sd=id===F?'right':side.get(id)<0?'left':'right';
+    if(sb.length&&!G('sib:'+id))out.push({pos:sd,k:'sib:'+id,add:true,t:`Show ${sb.length} brother${sb.length>1?'s and sisters':'/sister'}`.replace('brother/sister','brother or sister')});
+    else if(sb.length)out.push({pos:sd,k:'sib:'+id,add:false,t:'Hide brothers and sisters'});}
+  if(id!==F&&anc.has(id))return out;
+  const n=L?.nodes.get(id);const isHead=n&&!n.partner;
+  const ks=childrenOf(id).filter(k=>P(k));
+  if(isHead&&ks.length){if(!G('down:'+id))out.push({pos:'bottom',k:'down:'+id,add:true,t:`Show ${ks.length} child${ks.length>1?'ren':''}`});
+    else out.push({pos:'bottom',k:'down:'+id,add:false,t:'Hide children and everyone below'});}
+  return out;}
+function toggleGrow(id,key,add){const K=S.grow;
+  if(add)K.add(key);
+  else{K.delete(key);const[kind,who]=key.split(':');
+    // closing a branch also closes everything that was opened inside it
+    const inside=new Set();const q=[who];
+    if(kind==='up'){while(q.length){const c=q.shift();for(const p of parentsOf(c))if(!inside.has(p)){inside.add(p);q.push(p);}}}
+    else if(kind==='down'){while(q.length){const c=q.shift();for(const k of childrenOf(c))if(!inside.has(k)){inside.add(k);q.push(k);}}}
+    else siblingsOf(who).forEach(x=>{inside.add(x);const qq=[x];while(qq.length){const c=qq.shift();for(const k of childrenOf(c))if(!inside.has(k)){inside.add(k);qq.push(k);}}});
+    for(const k of [...K]){const w=k.slice(k.indexOf(':')+1);if(inside.has(w))K.delete(k);}}
+  S.animate=true;keepInView(id,()=>renderTree(false));}
+function growReset(){S.grow=null;S.animate=true;keepInView(S.focus,()=>renderTree(false));}
+function growAll(){growKeys(S.focus);for(let i=0;i<10;i++){const before=S.grow.size;const Lx=layout(S.focus);
+    for(const id of Lx.nodes.keys()){S.grow.add('down:'+id);if(id===S.focus||growInfo(S.focus).anc.has(id)){S.grow.add('up:'+id);S.grow.add('sib:'+id);}}
+    if(S.grow.size===before)break;}
+  S.animate=true;keepInView(S.focus,()=>renderTree(false));}
 
 /* ---------- left-to-right layouts ---------- */
 // A block's children, kept together by marriage: the first partner's children, then the next partner's, then any others.
@@ -244,7 +269,7 @@ function genMap(){const ids=[...S.people.keys()],g=new Map(ids.map(i=>[i,0]));
   for(let it=0;it<60;it++){let ch=false;
     for(const id of ids){let v=g.get(id);for(const p of parentsOf(id))if(g.has(p))v=Math.max(v,g.get(p)+1);
       for(const s of spousesOf(id))if(g.has(s))v=Math.max(v,g.get(s));
-      if(!parentsOf(id).length){const ks=childrenOf(id).filter(k=>g.has(k));if(ks.length)v=Math.max(v,Math.min(...ks.map(k=>g.get(k)))-1);}
+      if(!parentsOf(id).length){const ks=childrenOf(id).filter(k=>g.has(k));if(ks.length)v=Math.max(v,Math.max(...ks.map(k=>g.get(k)))-1);}
       if(v!==g.get(id)){g.set(id,v);ch=true;}}
     if(!ch)break;}
   return g;}
@@ -261,7 +286,7 @@ function foldPlan(){const NEAR=new Set(['direct','near','c1']);const T=new Map([
   ch=true;while(ch){ch=false;for(const id of S.people.keys()){if(hidden.has(id)||folded.has(id))continue;const sp=spousesOf(id);
     if(!sp.length||!sp.every(x=>hidden.has(x)))continue;if(parentsOf(id).some(p=>!hidden.has(p))||childrenOf(id).some(k=>!hidden.has(k)))continue;hidden.add(id);ch=true;}}
   return{folded:[...folded].map(([id,d])=>({id,n:[...d].filter(x=>hidden.has(x)).length})).filter(f=>f.n>0),open:[...cand.keys()].filter(id=>S.unfold.has(id)),hidden};}
-function layoutWhole(F){const g=genMap();const home=P(CTX?.myPersonId)?CTX.myPersonId:F;const FP=foldPlan();const vis=id=>!FP.hidden.has(id);
+function layoutWhole(F,noFold){const g=genMap();const home=P(CTX?.myPersonId)?CTX.myPersonId:F;const FP=noFold?{folded:[],open:[],hidden:new Set()}:foldPlan();const vis=id=>!FP.hidden.has(id);
   const anc=[...ancMap(home).keys()].filter(a=>P(a)&&!parentsOf(a).length);
   const roots=[...new Set([...anc.sort((a,b)=>g.get(a)-g.get(b)),
     ...[...S.people.keys()].filter(i=>!parentsOf(i).filter(vis).length).sort((a,b)=>g.get(a)-g.get(b)||byBirth(a,b)),...S.people.keys()])].filter(vis);
@@ -376,7 +401,8 @@ let L=null, AF=null;
 function rel(id){return relation(S.focus,id,AF);}
 function renderTree(scroll){
   const canvas=$('canvas'),svg=$('links');
-  canvas.querySelectorAll('.card,.gen-label,.gen-band,.xlink').forEach(e=>e.remove());
+  const prev=S.animate?new Map([...canvas.querySelectorAll('.card')].map(c=>[c.dataset.id,{x:parseFloat(c.style.left),y:parseFloat(c.style.top)}])):null;
+  canvas.querySelectorAll('.card,.gen-label,.gen-band,.xlink,.gtab').forEach(e=>e.remove());
   if(!S.focus||!P(S.focus)){return;}
   AF=ancMap(S.focus);L=S.view==='branch'?layoutBranch(S.focus):S.view==='whole'?layoutWhole(S.focus):S.view==='pedigree'?layoutPedigree(S.focus):layout(S.focus);
   canvas.style.width=L.w+'px';canvas.style.height=L.h+'px';svg.setAttribute('width',L.w);svg.setAttribute('height',L.h);
@@ -421,7 +447,21 @@ function renderTree(scroll){
       av,r.half?h('span',{class:'half-b',title:'Half-blood relative: related through one shared parent or grandparent',text:'½'}):null,h('div',{class:'tx'},h('div',{class:'rel',text:r.l}),h('div',{class:'nm',text:cardName(p)}),p.aka?h('div',{class:'aka',text:'aka '+p.aka}):null,...cardDates(p).map(t=>h('div',{class:'dt',text:t}))));
     canvas.append(card);}
   tags.forEach(b=>canvas.append(b));
+  if(L.grow)for(const n of L.nodes.values())for(const t of growTabs(n.id)){
+    const pos={top:[n.x+CW/2,n.y],bottom:[n.x+CW/2,n.y+CH],left:[n.x,n.y+CH/2],right:[n.x+CW,n.y+CH/2]}[t.pos];
+    canvas.append(h('button',{class:'gtab '+t.pos+(t.add?' add':' rem'),'data-for':n.id,style:`left:${pos[0]}px;top:${pos[1]}px`,title:t.t,'aria-label':t.t+' ('+nameOf(n.id)+')',text:t.add?'+':'−',
+      onclick:e=>{e.stopPropagation();toggleGrow(n.id,t.k,t.add);}}));}
   applyScale();highlightPath();ex().rendered();applySpot();pinLabels();
+  if(prev&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const an=S.anchor&&prev.get(S.anchor),nn=S.anchor&&L.nodes.get(S.anchor);const ax=an&&nn?nn.x-an.x:0,ay=an&&nn?nn.y-an.y:0;
+    const cards=[...canvas.querySelectorAll('.card')];
+    for(const c of cards){const id=c.dataset.id,n=L.nodes.get(id);let o=prev.get(id),fresh=false;
+      if(!o){const r=[...parentsOf(id),...childrenOf(id),...spousesOf(id),...siblingsOf(id)].find(x=>prev.has(x));o=r?prev.get(r):null;fresh=true;}
+      if(!o){c.style.opacity='0';c.dataset.fade='1';continue;}
+      c.style.transform=`translate(${o.x+ax-n.x}px,${o.y+ay-n.y}px)`+(fresh?' scale(.6)':'');if(fresh)c.style.opacity='0';}
+    svg.style.opacity='0';canvas.querySelectorAll('.gtab,.xlink').forEach(t=>t.style.opacity='0');void canvas.offsetWidth;
+    canvas.classList.add('flip');for(const c of cards){c.style.transform='';c.style.opacity='';}svg.style.opacity='';canvas.querySelectorAll('.gtab,.xlink').forEach(t=>t.style.opacity='');
+    setTimeout(()=>canvas.classList.remove('flip'),700);}
+  S.animate=false;
   $('centered').replaceChildren('Centered on ',h('b',{text:P(S.focus).name}),' · click a person, then click again to re-center');
   if(scroll)centerOnFocus();
 }
@@ -440,43 +480,76 @@ function centerOnFocus(){if(!L)return;const n=L.nodes.get(S.focus);const st=$('s
 const escX=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function wrap2(s,max){if(s.length<=max)return[s];const w=s.split(' ');let a='';while(w.length&&(a+' '+w[0]).trim().length<=max)a=(a+' '+w.shift()).trim();
   let b=w.join(' ');if(b.length>max)b=b.slice(0,max-1)+'…';return a?[a,b]:[s.slice(0,max-1)+'…'];}
+const GEN_NAMES=k=>k===0?'Generation of '+firstName(S.focus):k<0?(['Parents','Grandparents','Great-grandparents','2× great-grandparents','3× great-grandparents','4× great-grandparents','5× great-grandparents'][-k-1]||((-k-2)+'× great-grandparents')):(['Children','Grandchildren','Great-grandchildren','2× great-grandchildren'][k-1]||'Descendants');
+// family branches to print: the descendants of each grandparent and great-grandparent couple
+export function branchOptions(){const F=S.focus;if(!F)return[];const A=ancMap(F);const seen=new Set();const out=[];
+  for(const d of [2,3,4])for(const[a,dd]of A){if(dd!==d||seen.has(a))continue;const sp=spousesOf(a).find(x=>A.get(x)===d);seen.add(a);if(sp)seen.add(sp);
+    const pa=P(a),pb=sp?P(sp):null;const sur=pa.last||pb?.last||'';const names=[firstName(a),sp?firstName(sp):null].filter(Boolean).join(' and ');
+    out.push({id:a,label:`${sur?sur+': ':''}${names} (${d===2?'grandparents':d===3?'great-grandparents':'2× great-grandparents'})`});}
+  return out;}
+function layoutDesc(root){const g=genMap();
+  const R=tidyH([root],(id,placed)=>[id,...spousesOf(id).filter(x=>P(x)&&!placed.has(x))].filter((x,i,a)=>a.indexOf(x)===i),blk=>kidsByMarriage(blk).filter(k=>P(k)),id=>g.get(id));
+  return finishH(R,id=>g.get(id),c=>c);}
+const TIER_PRINT={direct:['#FAEEDA','#BA7517','#633806'],near:['#E1F5EE','#1D9E75','#085041'],c1:['#E6F1FB','#378ADD','#0C447C'],c2:['#FBEAF0','#D4537E','#72243E'],c3:['#F1EFE8','#888780','#444441']};
 export function printTree(mode,size,famName,paper,opts){const big=paper==='tabloid';
   const save=[CW,CH,GX,RH,CG,RG,SPI];
   CW=172;CH=74;GX=10;RH=112;CG=96;RG=8;SPI=16;
-  const F=S.focus;let PL,title;
-  try{
-    if(mode==='everyone'){PL=layoutWhole(F);title='Everyone in the family';}
-    else if(mode==='father'||mode==='mother'||mode==='both'){const n=opts?.cousins??S.cousins;PL=layoutBranch(F,mode,n);
-      title=nameOf(F)+(mode==='father'?'’s father’s side':mode==='mother'?'’s mother’s side':'’s family branches')+' · '+COUSIN_LABEL[n].toLowerCase();}
-    else if(mode==='ancestors'){PL=layoutPedigree(F);title=nameOf(F)+'’s ancestors';}
-    else{PL=layout(F);title=nameOf(F)+'’s family';}
-  }catch(e){[CW,CH,GX,RH,CG,RG,SPI]=save;throw e;}
-  const W=PL.w,H=PL.h;let out=[];
-  const line=(d,ex)=>out.push(`<path d="${d}" fill="none" stroke="#C9B48F" stroke-width="1.2"${ex?' stroke-dasharray="4 3"':''}/>`);
-  const dotsP=[];for(const sh of linkShapes(PL)){if(sh.tag){dotsP.push(`<text x="${sh.x}" y="${sh.y+3}" font-size="7.5" font-style="italic" fill="#86602F" text-anchor="${sh.align==='right'?'end':'start'}">${escX(sh.title)}</text>`);continue;}if(sh.dot)dotsP.push(`<circle cx="${sh.x}" cy="${sh.y}" r="3.5" fill="${sh.ex?'#FFFFFF':'#86602F'}" stroke="#86602F" stroke-width="1"/>`);else line(roundPath(sh.d,8),(sh.cls||'').includes('ex'));}
-  out.push(...dotsP);
-  const CLp=S.colorBy==='none'?null:classify(F);const LC=['#86602F','#3D6A8C','#4E7D52','#A65A3A','#7B5C93'];
-  for(const n of PL.nodes.values()){const p=P(n.id);const r=relation(F,n.id,ancMap(F));const ci=CLp?.map.get(n.id);
-    const stripe=!ci||ci.kind==='married'||ci.kind==='self'?null:S.colorBy==='line'?LC[ci.line]||null:(ci.kind==='direct'?'#86602F':'#D9C6A8');
-    const inlaw=n.id!==F&&(n.inlaw||(!PL.horiz&&[2,7,8].includes(r.cat)));
-    const fill=n.id===F?'#EFE5D6':inlaw?'#FBFAF8':'#FFFFFF',stroke=n.id===F?'#86602F':'#D9C6A8';
+  const F=S.focus;const AFp=ancMap(F);const CLp=S.colorBy==='none'?null:classify(F);const LC=['#86602F','#3D6A8C','#4E7D52','#A65A3A','#7B5C93'];
+  const card=(n,out,showRel)=>{const p=P(n.id);const r=relation(F,n.id,AFp);const ci=CLp?.map.get(n.id);
+    const tier=S.colorBy==='relation'&&r.tier?TIER_PRINT[r.tier]:null;const inlaw=n.id!==F&&!r.tier;
+    let fill=inlaw?'#FFFFFF':'#FFFFFF',stroke='#D9C6A8',relc='#86602F';
+    if(tier){fill=tier[0];stroke=tier[1];relc=tier[2];}else if(S.colorBy==='line'&&ci&&ci.kind!=='married'){stroke=LC[ci.line]||stroke;}
     const nm=wrap2(cardName(p),25),ds=cardDates(p);let y=n.y+15;const t=[];
-    if(mode!=='everyone'&&r.l){t.push(`<text x="${n.x+9}" y="${y}" font-size="7.5" letter-spacing=".6" fill="#86602F" font-weight="600">${escX(r.l.toUpperCase())}</text>`);y+=12;}
+    if(showRel&&r.l){t.push(`<text x="${n.x+9}" y="${y}" font-size="7.5" letter-spacing=".6" fill="${relc}" font-weight="600">${escX(r.l.toUpperCase())}</text>`);y+=12;}
     for(const s of nm){t.push(`<text x="${n.x+9}" y="${y}" font-family="Literata,Georgia,serif" font-size="11" fill="${inlaw?'#5d564e':'#24211D'}">${escX(s)}</text>`);y+=12.5;}
     if(p.aka&&y<n.y+CH-14){t.push(`<text x="${n.x+9}" y="${y}" font-size="8.5" font-style="italic" fill="#756D63">aka ${escX(p.aka)}</text>`);y+=10.5;}
     for(const s of ds){if(y>n.y+CH-4)break;t.push(`<text x="${n.x+9}" y="${y}" font-size="8.5" fill="#756D63">${escX(s)}</text>`);y+=10.5;}
-    const dash=p.placeholder||ci?.kind==='married';const ms=S.colorBy==='line'&&ci?.kind==='married'&&LC[ci.line]?LC[ci.line]:stroke;
-    out.push(`<g><rect x="${n.x}" y="${n.y}" width="${CW}" height="${CH}" rx="6" fill="${fill}" stroke="${ms}" stroke-width="${n.id===F?1.6:1}"${dash?' stroke-dasharray="3 2"':''}/>${stripe?`<rect x="${n.x+0.5}" y="${n.y+0.5}" width="4" height="${CH-1}" rx="2" fill="${stripe}"/>`:''}${t.join('')}</g>`);}
-  [CW,CH,GX,RH,CG,RG,SPI]=save;
-  const svgBody=out.join('');
-  const head=`<div class="hd"><span class="t"><b>${escX(famName||'Family Tree')}</b> · ${escX(title)}</span><span>Printed ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})} · gofamtree.com</span></div>`;
-  const landscape=W>=H||size==='poster';
+    if(r.half)t.push(`<text x="${n.x+CW-10}" y="${n.y+13}" font-size="9" font-weight="700" text-anchor="end" fill="${relc}">½</text>`);
+    const dash=p.placeholder||inlaw||r.half;
+    out.push(`<g><rect x="${n.x}" y="${n.y}" width="${CW}" height="${CH}" rx="8" fill="${fill}" stroke="${n.id===F?'#86602F':stroke}" stroke-width="${n.id===F?1.8:1}"${dash?' stroke-dasharray="3 2"':''}/>${t.join('')}</g>`);};
+  const treeSheet=(PL,title,showRel=true)=>{const out=[];
+    const line=(d,ex,col)=>out.push(`<path d="${d}" fill="none" stroke="${col||'#C9B48F'}" stroke-width="1.3"${ex?' stroke-dasharray="4 3"':''}/>`);
+    const dots=[];for(const sh of linkShapes(PL)){if(sh.tag){dots.push(`<text x="${sh.x}" y="${sh.y+3}" font-size="7.5" font-style="italic" fill="#86602F" text-anchor="${sh.align==='right'?'end':'start'}">${escX(sh.title)}</text>`);continue;}
+      const who=sh.data.k?[sh.data.k]:[sh.data.a,sh.data.b];const tr=S.colorBy==='relation'?who.map(id=>relation(F,id,AFp).tier).filter(Boolean).sort((a,b)=>TIER_RANK.indexOf(a)-TIER_RANK.indexOf(b))[0]:null;const col=tr?TIER_PRINT[tr][1]:null;
+      if(sh.dot)dots.push(`<circle cx="${sh.x}" cy="${sh.y}" r="3.5" fill="${sh.ex?'#FFFFFF':(col||'#86602F')}" stroke="${col||'#86602F'}" stroke-width="1"/>`);else line(roundPath(sh.d,8),(sh.cls||'').includes('ex'),col);}
+    out.push(...dots);for(const n of PL.nodes.values())card(n,out,showRel);return{svg:out.join(''),W:PL.w,H:PL.h,title};};
+  // one row per generation, families kept together (in the order of the whole-family view)
+  const genSheets=()=>{const g=genMap();const fg=g.get(F)??0;const WL=layoutWhole(F,true);const ord=id=>{const n=WL.nodes.get(id);return n?n.y:1e9;};
+    const rows=new Map();for(const id of S.people.keys()){if(isUnknown(P(id)))continue;const k=(g.get(id)??fg)-fg;if(!rows.has(k))rows.set(k,[]);rows.get(k).push(id);}
+    const COLS=6,colW=CW+14,W=COLS*colW+40;const sheets=[];
+    const ks=[...rows.keys()].sort((a,b)=>a-b);
+    const build=list=>{const out=[];let y=20;
+      for(const k of list){const ids=rows.get(k).sort((a,b)=>ord(a)-ord(b));
+        out.push(`<text x="20" y="${y+14}" font-family="Literata,Georgia,serif" font-size="15" fill="#86602F">${escX(GEN_NAMES(k))}</text><text x="${W-20}" y="${y+14}" font-size="9" text-anchor="end" fill="#756D63">${ids.length} ${ids.length===1?'person':'people'}</text>`);
+        out.push(`<line x1="20" y1="${y+22}" x2="${W-20}" y2="${y+22}" stroke="#E4DDD2"/>`);y+=32;
+        ids.forEach((id,i)=>{const n={id,x:20+(i%COLS)*colW,y:y+Math.floor(i/COLS)*(CH+12)};card(n,out,true);});
+        y+=Math.ceil(ids.length/COLS)*(CH+12)+18;}
+      return{svg:out.join(''),W,H:y+10};};
+    if(size==='poster'){for(const k of ks){const b=build([k]);sheets.push({...b,title:'By generation · '+GEN_NAMES(k)});}}
+    else{const b=build(ks);sheets.push({...b,title:'Everyone, by generation'});}
+    return sheets;};
+  let sheets=[];
+  try{
+    if(mode==='everyone')sheets=[treeSheet(layoutWhole(F,true),'Everyone in the family',false)];
+    else if(mode==='father'||mode==='mother'||mode==='both'){const n=opts?.cousins??S.cousins;
+      sheets=[treeSheet(layoutBranch(F,mode,n),nameOf(F)+(mode==='father'?'’s father’s side':mode==='mother'?'’s mother’s side':'’s family branches')+' · '+COUSIN_LABEL[n].toLowerCase())];}
+    else if(mode==='ancestors')sheets=[treeSheet(layoutPedigree(F),nameOf(F)+'’s ancestors')];
+    else if(mode==='generations')sheets=genSheets();
+    else if(mode==='branch'){const list=opts?.branch==='all'?branchOptions():branchOptions().filter(b=>b.id===opts?.branch);
+      sheets=list.map(b=>treeSheet(layoutDesc(b.id),b.label.replace(/ \(.*\)$/,'')+' · their descendants'));}
+    else sheets=[treeSheet(layout(F),nameOf(F)+'’s family, as grown on screen')];
+  }finally{[CW,CH,GX,RH,CG,RG,SPI]=save;}
+  if(!sheets.length)return;
+  const landscape=sheets.some(sh=>sh.W>=sh.H)||(size==='poster'&&mode!=='generations');
   const PW=big?(landscape?16.4:10.4):(landscape?10.4:7.9),PH=big?(landscape?10.4:16.4):(landscape?7.9:10.4); // printable inches, 0.3in margins
-  let pages='';
-  if(size==='poster'){const tw=PW*96,th=(PH-0.45)*96;const cols=Math.ceil(W/tw),rows=Math.ceil(H/th);
-    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
-      pages+=`<section class="pg">${head}<svg viewBox="${c*tw} ${r*th} ${tw} ${th}" width="${PW}in" height="${PH-0.45}in" font-family="Inter,Helvetica,Arial,sans-serif">${svgBody}</svg><div class="ft">Page ${r*cols+c+1} of ${rows*cols} · row ${r+1}, column ${c+1}. Lay pages out in a grid (${rows} rows × ${cols} columns) and tape them together.</div></section>`;}}
-  else pages=`<section class="pg">${head}<svg viewBox="0 0 ${W} ${H}" width="${PW}in" height="${PH-0.45}in" preserveAspectRatio="xMidYMid meet" font-family="Inter,Helvetica,Arial,sans-serif">${svgBody}</svg></section>`;
+  const stamp=new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
+  const head=t=>`<div class="hd"><span class="t"><b>${escX(famName||'Family Tree')}</b> · ${escX(t)}</span><span>Printed ${stamp} · gofamtree.com</span></div>`;
+  let pages='';const title=sheets.length>1?(mode==='branch'?'Family branches':'By generation'):sheets[0].title;
+  for(const sh of sheets){const W=sh.W,H=sh.H;
+    if(size==='poster'&&mode!=='generations'){const tw=PW*96,th=(PH-0.45)*96;const cols=Math.ceil(W/tw),rows=Math.ceil(H/th);
+      for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+        pages+=`<section class="pg">${head(sh.title)}<svg viewBox="${c*tw} ${r*th} ${tw} ${th}" width="${PW}in" height="${PH-0.45}in" font-family="Inter,Helvetica,Arial,sans-serif">${sh.svg}</svg><div class="ft">Page ${r*cols+c+1} of ${rows*cols} · row ${r+1}, column ${c+1}. Lay pages out in a grid (${rows} rows × ${cols} columns) and tape them together.</div></section>`;}}
+    else pages+=`<section class="pg">${head(sh.title)}<svg viewBox="0 0 ${W} ${H}" width="${PW}in" height="${PH-0.45}in" preserveAspectRatio="xMidYMin meet" font-family="Inter,Helvetica,Arial,sans-serif">${sh.svg}</svg></section>`;}
   const html=`<!doctype html><html><head><meta charset="utf-8"><title>${escX(famName||'Family Tree')} - ${escX(title)}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Literata:opsz,wght@7..72,500&display=swap">
 <style>@page{size:${big?'11in 17in':'letter'} ${landscape?'landscape':'portrait'};margin:0.3in}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -487,7 +560,7 @@ body{margin:0;font-family:Inter,Helvetica,Arial,sans-serif;color:#24211D;backgro
 .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:11pt;padding-bottom:4px;border-bottom:1px solid #D9C6A8;margin-bottom:4px}
 .hd b{font-family:Literata,Georgia,serif;font-size:13pt}.hd>span:last-child{font-size:8pt;color:#756D63}.ft{font-size:7.5pt;color:#756D63;text-align:right}
 @media print{.bar{display:none}.pg{margin:0}}</style></head><body>
-<div class="bar"><button onclick="print()">Print or save as PDF</button><span>${size==='poster'?'Prints across several pages to tape together.':'Fits on one page.'} In the print window, choose “Save as PDF” to keep a copy.</span></div>
+<div class="bar"><button onclick="print()">Print or save as PDF</button><span>${size==='poster'?(mode==='generations'?'One page per generation.':mode==='branch'&&sheets.length>1?'Each branch prints across its own pages.':'Prints across several pages to tape together.'):(sheets.length>1?'One page per branch.':'Fits on one page.')} In the print window, choose “Save as PDF” to keep a copy.</span></div>
 ${pages}</body></html>`;
   const w=window.open('','_blank');if(!w){toast('Allow pop-ups for this site to print.');return;}
   w.document.open();w.document.write(html);w.document.close();
@@ -544,7 +617,10 @@ function renderLegend(slot){const el=$('legend');if(!el)return;
   let open;try{open=localStorage.getItem('gft-key');}catch(e){}open=open===null||open===undefined?innerWidth>820:open==='1';
   const body=h('div',{class:'lg-body',hidden:!open},...rows,lines,tagRow);
   const tog=h('button',{class:'lg-tog','aria-expanded':String(open),text:open?'Hide key':'Key',onclick:()=>{const o=body.hidden;body.hidden=!o;tog.textContent=o?'Hide key':'Key';tog.setAttribute('aria-expanded',String(o));try{localStorage.setItem('gft-key',o?'1':'0');}catch(e){}}});
-  el.replaceChildren(h('div',{class:'lg-top'},sel,tog),body);el.hidden=false;}
+  const growRow=S.view==='centered'?h('div',{class:'lg-grow'},h('span',{text:'Tree'}),
+    h('button',{text:'Start small',title:'Go back to close family only',onclick:()=>growReset()}),
+    h('button',{text:'Open everything',title:'Grow every branch',onclick:()=>growAll()})):null;
+  el.replaceChildren(...[h('div',{class:'lg-top'},sel,tog),growRow,body].filter(Boolean));el.hidden=false;}
 
 /* ---------- trace the line between two people ---------- */
 function pathBetween(a,b){if(!a||!b||a===b)return[];const prev=new Map([[a,null]]);const q=[a];
@@ -576,7 +652,8 @@ function applySpot(){const canvas=$('canvas');if(!canvas)return;const set=spotSe
   for(const c of canvas.querySelectorAll('.card'))c.classList.toggle('dim',!!set&&!set.has(c.dataset.id));
   for(const e of $('links').querySelectorAll('path:not(.hit),circle')){const d=e.dataset;let on=false;
     if(set)on=d.k?set.has(d.k)&&(d.p||'').split(',').some(x=>set.has(x)):set.has(d.a)&&set.has(d.b);e.classList.toggle('dim',!!set&&!on);}
-  canvas.querySelectorAll('.xlink').forEach(b=>b.classList.toggle('dim',!!set));renderCrumbs();pinLabels();}
+  canvas.querySelectorAll('.xlink').forEach(b=>b.classList.toggle('dim',!!set));
+  canvas.querySelectorAll('.gtab').forEach(t=>{t.classList.toggle('show',t.dataset.for===S.sel);t.classList.toggle('dim',!!set&&!set.has(t.dataset.for));});renderCrumbs();pinLabels();}
 function renderCrumbs(){const el=$('crumbs');if(!el)return;const path=S.sel&&S.sel!==S.focus?pathBetween(S.focus,S.sel):[];
   if(path.length<2){el.hidden=true;el.replaceChildren();return;}
   let items=path.map(id=>({id,t:id===S.focus?firstName(id):firstName(id)+' · '+rel(id).l}));
@@ -593,8 +670,8 @@ function pinLabels(){const st=$('stage');if(!st||!L)return;const sc=S.scale;
   for(const e of document.querySelectorAll('#canvas .gen-label.pin-top'))e.style.top=Math.max(14,(st.scrollTop+hdr)/sc+10)+'px';}
 (()=>{let raf=0;const st=document.getElementById('stage');st&&st.addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;pinLabels();});},{passive:true});})();
 // keep a person's card at the same spot on screen while the tree redraws around it
-function keepInView(id,fn){const st=$('stage');const c0=document.querySelector('#canvas .card[data-id="'+CSS.escape(id)+'"]');const r0=c0?.getBoundingClientRect();fn();
-  const c1=document.querySelector('#canvas .card[data-id="'+CSS.escape(id)+'"]');if(r0&&c1){const r1=c1.getBoundingClientRect();st.scrollLeft+=r1.left-r0.left;st.scrollTop+=r1.top-r0.top;}}
+function keepInView(id,fn){const st=$('stage');const pos=()=>{const c=document.querySelector('#canvas .card[data-id="'+CSS.escape(id)+'"]');return c?{x:parseFloat(c.style.left),y:parseFloat(c.style.top)}:null;};
+  const a=pos();S.anchor=id;fn();const b=pos();if(a&&b){st.scrollLeft+=(b.x-a.x)*S.scale;st.scrollTop+=(b.y-a.y)*S.scale;}}
 function openSheet(){$('aside').classList.remove('closed');}
 window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&id!==S.focus&&P(id))setFocus(id,true);});
 
