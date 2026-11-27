@@ -619,6 +619,7 @@ function renderLegend(slot){const el=$('legend');if(!el)return;
   const tog=h('button',{class:'lg-tog','aria-expanded':String(open),text:open?'Hide key':'Key',onclick:()=>{const o=body.hidden;body.hidden=!o;tog.textContent=o?'Hide key':'Key';tog.setAttribute('aria-expanded',String(o));try{localStorage.setItem('gft-key',o?'1':'0');}catch(e){}}});
   const growRow=S.view==='centered'?h('div',{class:'lg-grow'},h('span',{text:'Tree'}),
     h('button',{text:'Start small',title:'Go back to close family only',onclick:()=>growReset()}),
+    h('button',{text:'Cousins',title:'Open aunts, uncles and their children on both sides',onclick:()=>growCousins()}),
     h('button',{text:'Open everything',title:'Grow every branch',onclick:()=>growAll()})):null;
   el.replaceChildren(...[h('div',{class:'lg-top'},sel,tog),growRow,body].filter(Boolean));el.hidden=false;}
 
@@ -638,8 +639,17 @@ function highlightPath(){const svg=$('links');if(!svg)return;
   svg.querySelectorAll('.hl').forEach(e=>svg.append(e));}
 
 /* ---------- focus & selection ---------- */
-function setFocus(id,fromHash){if(!P(id))return;S.focus=id;S.sel=id;if(!fromHash&&location.hash!=='#'+id){try{location.hash=id;}catch(e){}}
-  S.editing=null;renderTree(true);renderPanel();openSheet();}
+// moving to someone else's tree remembers where you were, so Back retraces your steps one at a time
+function setFocus(id,fromHash,isBack){if(!P(id))return;S.hist=S.hist||[];S.growMem=S.growMem||new Map();
+  if(S.focus&&S.focus!==id){if(S.grow)S.growMem.set(S.focus,new Set(S.grow));
+    if(isBack){}else if(fromHash&&S.hist[S.hist.length-1]===id)S.hist.pop();else S.hist.push(S.focus);}
+  S.focus=id;S.sel=id;if(S.growMem.has(id)){S.grow=new Set(S.growMem.get(id));S.growFor=id;}
+  if(!fromHash&&location.hash!=='#'+id){try{history.replaceState(null,'','#'+id);}catch(e){}}
+  S.editing=null;renderTree(true);renderPanel();if(innerWidth>820)openSheet();}
+function goBack(){S.hist=S.hist||[];const prev=S.hist.pop();if(prev&&P(prev))setFocus(prev,false,true);}
+// quick way to the cousins: open aunts and uncles on both sides, and their children
+function growCousins(){const F=S.focus;growKeys(F);for(const p of parentsOf(F).filter(x=>P(x))){S.grow.add('up:'+F);S.grow.add('sib:'+p);for(const a of siblingsOf(p))S.grow.add('down:'+a);}
+  S.animate=true;keepInView(F,()=>renderTree(false));}
 function select(id,quiet){S.sel=id;S.editing=null;S.tab='person';document.querySelectorAll('.card').forEach(c=>c.classList.toggle('sel',c.dataset.id===id));highlightPath();applySpot();ex().refreshMarks();renderPanel();if(!quiet)openSheet();}
 /* ---------- spotlight + breadcrumb ----------
    Tapping someone fades everyone outside their close family (parents, partners, children, brothers and sisters)
@@ -653,15 +663,20 @@ function applySpot(){const canvas=$('canvas');if(!canvas)return;const set=spotSe
   for(const e of $('links').querySelectorAll('path:not(.hit),circle')){const d=e.dataset;let on=false;
     if(set)on=d.k?set.has(d.k)&&(d.p||'').split(',').some(x=>set.has(x)):set.has(d.a)&&set.has(d.b);e.classList.toggle('dim',!!set&&!on);}
   canvas.querySelectorAll('.xlink').forEach(b=>b.classList.toggle('dim',!!set));
-  canvas.querySelectorAll('.gtab').forEach(t=>{t.classList.toggle('show',t.dataset.for===S.sel);t.classList.toggle('dim',!!set&&!set.has(t.dataset.for));});renderCrumbs();pinLabels();}
-function renderCrumbs(){const el=$('crumbs');if(!el)return;const path=S.sel&&S.sel!==S.focus?pathBetween(S.focus,S.sel):[];
-  if(path.length<2){el.hidden=true;el.replaceChildren();return;}
+  canvas.querySelectorAll('.gtab').forEach(t=>{t.classList.toggle('show',t.dataset.for===S.sel);t.classList.toggle('dim',!!set&&!set.has(t.dataset.for));});
+  canvas.querySelectorAll('.goto').forEach(b=>b.remove());const n=S.sel&&S.sel!==S.focus&&L?.nodes.get(S.sel);
+  if(n)canvas.append(h('button',{class:'goto',style:`left:${n.x+CW/2}px;top:${n.y+CH+(L.grow?20:8)}px`,title:'Center the tree on '+nameOf(S.sel)+' to see their parents, brothers, sisters and children',text:'Go to '+firstName(S.sel)+'’s tree →',onclick:e=>{e.stopPropagation();setFocus(S.sel);}}));
+  renderCrumbs();pinLabels();}
+function renderCrumbs(){const el=$('crumbs');if(!el)return;const path=S.sel&&S.sel!==S.focus?pathBetween(S.focus,S.sel):[];const hist=S.hist||[];
+  if(path.length<2&&!hist.length){el.hidden=true;el.replaceChildren();return;}
+  const back=hist.length?h('button',{class:'cr-back',title:'Go back to '+nameOf(hist[hist.length-1])+'’s tree',text:'← '+firstName(hist[hist.length-1])+(hist.length>1?' ('+hist.length+')':''),onclick:()=>goBack()}):null;
+  if(path.length<2){el.replaceChildren(back,h('span',{class:'cr-now',text:'Viewing '+firstName(S.focus)+'’s tree'}));el.hidden=false;return;}
   let items=path.map(id=>({id,t:id===S.focus?firstName(id):firstName(id)+' · '+rel(id).l}));
   if(items.length>4&&innerWidth<700)items=[items[0],{gap:true},...items.slice(-2)];
-  el.replaceChildren(h('div',{class:'cr-path'},...items.flatMap((it,i)=>[i?h('span',{class:'cr-sep','aria-hidden':'true',text:'›'}):null,
+  el.replaceChildren(...[back,h('div',{class:'cr-path'},...items.flatMap((it,i)=>[i?h('span',{class:'cr-sep','aria-hidden':'true',text:'›'}):null,
       it.gap?h('span',{class:'cr-gap',text:'…'}):h('button',{class:'cr'+(it.id===S.sel?' on':''),text:it.t,onclick:()=>goTo(it.id)})]).filter(Boolean)),
     h('div',{class:'cr-tools'},h('button',{class:'cr-spot'+(spotOn()?' on':''),'aria-pressed':String(spotOn()),title:'Fade everyone outside this person’s close family',text:spotOn()?'Spotlight on':'Spotlight off',onclick:()=>{setSpot(!spotOn());applySpot();}}),
-      h('button',{class:'cr-x','aria-label':'Clear selection',text:'×',onclick:()=>select(S.focus,true)})));
+      h('button',{class:'cr-x','aria-label':'Clear selection',text:'×',onclick:()=>select(S.focus,true)}))].filter(Boolean));
   el.hidden=false;}
 // generation labels stay at the edge of the screen while you pan
 function pinLabels(){const st=$('stage');if(!st||!L)return;const sc=S.scale;
