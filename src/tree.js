@@ -186,12 +186,14 @@ function layout(F){const{G,anc,side}=growInfo(F);
   const line=new Set([F,...anc.keys()]);
   const upPs=id=>G('up:'+id)?parentsOf(id).filter(p=>P(p)):[];
   const sibsOf=id=>G('sib:'+id)?siblingsOf(id).filter(x=>P(x)&&!line.has(x)):[];
-  // someone with several husbands or wives shows the current one, with the others stacked behind until opened (spx:<id>)
+  // always shown beside someone: their current husband or wife, and any former spouse who is a parent of their children.
+  // Former spouses with no children together wait behind a "+N former spouses" button (spx:<id> opens them).
   const allPartners=id=>spousesOf(id).filter(x=>P(x)&&!line.has(x));const moreSp=new Map();
-  const primaryOf=(id,ps)=>{const us=unionsOf(id).filter(u=>ps.includes(other(u,id)));const cur=us.filter(u=>!['divorced','ended'].includes(u.status));
-    const pick=(cur.length?cur:us).sort((a,b)=>(b.order||0)-(a.order||0))[0];return pick?other(pick,id):ps[ps.length-1];};
-  const partners=id=>{const ps=allPartners(id);if(ps.length<2)return ps;if(G('spx:'+id)){moreSp.set(id,{open:true,n:ps.length-1});return ps;}
-    const pr=primaryOf(id,ps);moreSp.set(id,{open:false,n:ps.length-1,primary:pr});return[pr];};
+  const ordOf=(id,q)=>unionsOf(id).find(u=>other(u,id)===q)?.order||0;
+  const keeps=(id,q)=>!exOf(id,q)||childrenOf(id).some(k=>parentsOf(k).includes(q));
+  const partners=id=>{const ps=allPartners(id).sort((a,b)=>ordOf(id,b)-ordOf(id,a));const shown=ps.filter(q=>keeps(id,q)),hid=ps.filter(q=>!keeps(id,q));
+    if(!hid.length)return ps;if(G('spx:'+id)){moreSp.set(id,{open:true,n:hid.length});return ps;}
+    moreSp.set(id,{open:false,n:hid.length,anchor:shown[shown.length-1]||null});return shown;};
   const kidsOf=id=>G('down:'+id)?kidsByMarriage([id,...allPartners(id)]).filter(k=>P(k)&&!line.has(k)):[];
   /* Brothers and sisters stand beside the person they belong with, each with their husband or wife right next to them
      on the outer side. Each person's children sit under that person. */
@@ -496,11 +498,12 @@ function renderTree(scroll){
     const lab={up:['Parents','Hide parents'],sib:['Brothers & sisters','Hide brothers & sisters'],down:['Children','Hide children']}[t.k.split(':')[0]][t.add?0:1];
     canvas.append(h('button',{class:'gtab '+t.pos+(t.add?' add':' rem'),'data-for':n.id,'data-label':lab,style:`left:${pos[0]}px;top:${pos[1]}px`,title:t.t,'aria-label':t.t+' ('+nameOf(n.id)+')',text:t.add?'+':'−',
       onclick:e=>{e.stopPropagation();toggleGrow(n.id,t.k,t.add);}}));}
-  if(L.moreSp)for(const[id,m]of L.moreSp){const who=L.nodes.get(id);if(!who)continue;
-    if(!m.open){const sp=L.nodes.get(m.primary);if(!sp)continue;canvas.querySelector('.card[data-id="'+CSS.escape(m.primary)+'"]')?.classList.add('stacked');
-      canvas.append(h('button',{class:'xlink spx',style:`left:${sp.x+CW/2}px;top:${sp.y+CH-2}px`,title:'Show all of '+firstName(id)+'’s husbands and wives',text:`+${m.n} more ${m.n===1?'spouse':'spouses'}`,
+  if(L.moreSp)for(const[id,m]of L.moreSp){const who=L.nodes.get(id);if(!who)continue;const lbl=n=>n===1?'former spouse':'former spouses';
+    if(!m.open){const an=m.anchor&&L.nodes.get(m.anchor);if(an)canvas.querySelector('.card[data-id="'+CSS.escape(m.anchor)+'"]')?.classList.add('stacked');
+      const at=an||who;canvas.append(h('button',{class:'xlink spx',style:`left:${at.x+(an?CW/2:52)}px;top:${at.y+CH-2}px`,title:'Show '+firstName(id)+'’s former husbands and wives who had no children with them',text:`+${m.n} ${lbl(m.n)}`,
         onclick:e=>{e.stopPropagation();S.grow.add('spx:'+id);S.animate=true;keepInView(id,()=>renderTree(false));}}));}
-    else{const far=spousesOf(id).map(x=>L.nodes.get(x)).filter(Boolean).sort((a,b)=>Math.abs(b.x-who.x)-Math.abs(a.x-who.x))[0]||who;canvas.append(h('button',{class:'xlink spx open',style:`left:${far.x+CW/2}px;top:${far.y+CH-2}px`,title:'Stack '+firstName(id)+'’s other husbands and wives again',text:'− fewer spouses',
+    else{const far=spousesOf(id).map(x=>L.nodes.get(x)).filter(Boolean).sort((a,b)=>Math.abs(b.x-who.x)-Math.abs(a.x-who.x))[0]||who;
+      canvas.append(h('button',{class:'xlink spx open',style:`left:${far.x+(far===who?52:CW/2)}px;top:${far.y+CH-2}px`,title:'Tuck '+firstName(id)+'’s former spouses away again',text:'− hide '+lbl(m.n),
         onclick:e=>{e.stopPropagation();S.grow.delete('spx:'+id);S.animate=true;keepInView(id,()=>renderTree(false));}}));}}
   applyScale();highlightPath();ex().rendered();applySpot();pinLabels();
   if(prev&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const an=S.anchor&&prev.get(S.anchor),nn=S.anchor&&L.nodes.get(S.anchor);const ax=an&&nn?nn.x-an.x:0,ay=an&&nn?nn.y-an.y:0;
