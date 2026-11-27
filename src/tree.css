@@ -511,3 +511,8 @@ form.edit .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-s
 :root[data-skin="paper"] .lg-sw.sw-t-c2{border:1.5px dashed var(--t2-bd)!important}:root[data-skin="paper"] .lg-sw.sw-t-c2::after{content:"②"}
 :root[data-skin="paper"] .lg-sw.sw-t-c3{border:2px dotted var(--t3-bd)!important}:root[data-skin="paper"] .lg-sw.sw-t-c3::after{content:"③"}
 :root[data-skin="paper"] .lg-sw.sw-married{border:1px dashed var(--wood-line)!important}:root[data-skin="paper"] .lg-sw.sw-married::after{content:"○";color:var(--muted)}
+
+/* extra husbands and wives stacked behind the current one */
+.card.stacked{box-shadow:5px 5px 0 -1px var(--surface),5px 5px 0 0 var(--wood-line),10px 10px 0 -1px var(--surface),10px 10px 0 0 var(--line)!important}
+.xlink.spx{transform:translate(-50%,-50%);z-index:5;border-style:dashed}
+.xlink.spx.open{border-style:solid;color:var(--muted);font-weight:500}

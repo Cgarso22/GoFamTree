@@ -186,8 +186,13 @@ function layout(F){const{G,anc,side}=growInfo(F);
   const line=new Set([F,...anc.keys()]);
   const upPs=id=>G('up:'+id)?parentsOf(id).filter(p=>P(p)):[];
   const sibsOf=id=>G('sib:'+id)?siblingsOf(id).filter(x=>P(x)&&!line.has(x)):[];
-  const partners=id=>spousesOf(id).filter(x=>P(x)&&!line.has(x));
-  const kidsOf=id=>G('down:'+id)?kidsByMarriage([id,...partners(id)]).filter(k=>P(k)&&!line.has(k)):[];
+  // someone with several husbands or wives shows the current one, with the others stacked behind until opened (spx:<id>)
+  const allPartners=id=>spousesOf(id).filter(x=>P(x)&&!line.has(x));const moreSp=new Map();
+  const primaryOf=(id,ps)=>{const us=unionsOf(id).filter(u=>ps.includes(other(u,id)));const cur=us.filter(u=>!['divorced','ended'].includes(u.status));
+    const pick=(cur.length?cur:us).sort((a,b)=>(b.order||0)-(a.order||0))[0];return pick?other(pick,id):ps[ps.length-1];};
+  const partners=id=>{const ps=allPartners(id);if(ps.length<2)return ps;if(G('spx:'+id)){moreSp.set(id,{open:true,n:ps.length-1});return ps;}
+    const pr=primaryOf(id,ps);moreSp.set(id,{open:false,n:ps.length-1,primary:pr});return[pr];};
+  const kidsOf=id=>G('down:'+id)?kidsByMarriage([id,...allPartners(id)]).filter(k=>P(k)&&!line.has(k)):[];
   /* Brothers and sisters always stand together, next to the person they belong with; husbands and wives go on the
      outside of the group (nested, so the couple lines never cross). Each person's children sit under that person. */
   const sw=new Map();
@@ -248,7 +253,7 @@ function layout(F){const{G,anc,side}=growInfo(F);
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for(const n of nodes.values()){minX=Math.min(minX,n.x);minY=Math.min(minY,n.y);maxX=Math.max(maxX,n.x+CW);maxY=Math.max(maxY,n.y+CH);}
   const PAD=60,LBL=110;for(const n of nodes.values()){n.x+=-minX+PAD+LBL;n.y+=-minY+PAD;}
-  return{nodes,edges,spouseEdges,w:maxX-minX+PAD*2+LBL,h:maxY-minY+PAD*2,y0:-minY+PAD,grow:true};
+  return{nodes,edges,spouseEdges,w:maxX-minX+PAD*2+LBL,h:maxY-minY+PAD*2,y0:-minY+PAD,grow:true,moreSp};
 }
 // which + / − tabs a card gets in the centered view
 function growTabs(id){const F=S.focus;const{G,anc,side}=growInfo(F);const onLine=id===F||anc.has(id);const shown=x=>L?.nodes.has(x);const out=[];
@@ -492,6 +497,12 @@ function renderTree(scroll){
     const lab={up:['Parents','Hide parents'],sib:['Brothers & sisters','Hide brothers & sisters'],down:['Children','Hide children']}[t.k.split(':')[0]][t.add?0:1];
     canvas.append(h('button',{class:'gtab '+t.pos+(t.add?' add':' rem'),'data-for':n.id,'data-label':lab,style:`left:${pos[0]}px;top:${pos[1]}px`,title:t.t,'aria-label':t.t+' ('+nameOf(n.id)+')',text:t.add?'+':'−',
       onclick:e=>{e.stopPropagation();toggleGrow(n.id,t.k,t.add);}}));}
+  if(L.moreSp)for(const[id,m]of L.moreSp){const who=L.nodes.get(id);if(!who)continue;
+    if(!m.open){const sp=L.nodes.get(m.primary);if(!sp)continue;canvas.querySelector('.card[data-id="'+CSS.escape(m.primary)+'"]')?.classList.add('stacked');
+      canvas.append(h('button',{class:'xlink spx',style:`left:${sp.x+CW/2}px;top:${sp.y+CH-2}px`,title:'Show all of '+firstName(id)+'’s husbands and wives',text:`+${m.n} more ${m.n===1?'spouse':'spouses'}`,
+        onclick:e=>{e.stopPropagation();S.grow.add('spx:'+id);S.animate=true;keepInView(id,()=>renderTree(false));}}));}
+    else{const far=spousesOf(id).map(x=>L.nodes.get(x)).filter(Boolean).sort((a,b)=>Math.abs(b.x-who.x)-Math.abs(a.x-who.x))[0]||who;canvas.append(h('button',{class:'xlink spx open',style:`left:${far.x+CW/2}px;top:${far.y+CH-2}px`,title:'Stack '+firstName(id)+'’s other husbands and wives again',text:'− fewer spouses',
+        onclick:e=>{e.stopPropagation();S.grow.delete('spx:'+id);S.animate=true;keepInView(id,()=>renderTree(false));}}));}}
   applyScale();highlightPath();ex().rendered();applySpot();pinLabels();
   if(prev&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const an=S.anchor&&prev.get(S.anchor),nn=S.anchor&&L.nodes.get(S.anchor);const ax=an&&nn?nn.x-an.x:0,ay=an&&nn?nn.y-an.y:0;
     const cards=[...canvas.querySelectorAll('.card')];
