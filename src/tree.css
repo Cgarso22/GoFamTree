@@ -473,3 +473,5 @@ form.edit .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-s
 .gtab.right::after{left:calc(100% + 5px);right:auto}
 .goto{padding:6px 12px;font-size:12px;max-width:calc(196px - 16px);overflow:hidden;text-overflow:ellipsis}
 @media (max-width:820px){.goto{padding:7px 12px;font-size:12.5px}}
+.card .nm{-webkit-line-clamp:3;font-size:14px;line-height:1.18}
+.card .tx{gap:1px}

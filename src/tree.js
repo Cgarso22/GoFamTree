@@ -18,7 +18,11 @@ const joinName=(a,b,c)=>[a,b,c].map(x=>String(x||'').trim()).filter(Boolean).joi
 // how a person appears on the tree: real name, with the nickname in quotes when there is one
 // full real name (first, middle, last); the nickname goes in quotes after the first name only when "show on tree" is on
 const showNick=p=>!!p.nick&&p.showNick!==false;
-function cardName(p){if(!p.first&&!p.last)return p.name;return joinName(joinName(p.first,p.middle,showNick(p)?'“'+p.nick+'”':''),'',p.last);}
+// maiden name shown the usual family-tree way: Corinne Beth (Kreines) Garson. Skipped when it's the same as the last name.
+function maidenOf(p){const m=(p.maiden||'').replace(/\s*\(.*?\)\s*/g,' ').trim();return m&&m.toLowerCase()!==(p.last||'').trim().toLowerCase()?m:'';}
+function cardName(p){const m=maidenOf(p);
+  if(!p.first&&!p.last)return m&&!(p.name||'').includes('('+m+')')?(p.name||'').replace(/(\S+)$/,'('+m+') $1'):p.name;
+  return [p.first,p.middle,showNick(p)?'“'+p.nick+'”':'',m?'('+m+')':'',p.last].map(x=>String(x||'').trim()).filter(Boolean).join(' ');}
 const isUnknown=p=>!p||/\?/.test(p.name||'')||p.placeholder;
 const yearOf=s=>{const m=String(s||'').match(/\b(1[6-9]\d\d|20\d\d)\b/);return m?m[1]:null;};
 function lifespan(p){const b=yearOf(p.born),d=yearOf(p.died);
@@ -491,6 +495,7 @@ function centerOnFocus(){if(!L)return;const n=L.nodes.get(S.focus);const st=$('s
 const escX=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function wrap2(s,max){if(s.length<=max)return[s];const w=s.split(' ');let a='';while(w.length&&(a+' '+w[0]).trim().length<=max)a=(a+' '+w.shift()).trim();
   let b=w.join(' ');if(b.length>max)b=b.slice(0,max-1)+'…';return a?[a,b]:[s.slice(0,max-1)+'…'];}
+function wrapN(str,w,max){const words=String(str||'').split(/\s+/);const out=[];let cur='';for(const x of words){if((cur+' '+x).trim().length>w&&cur){out.push(cur);cur=x;}else cur=(cur+' '+x).trim();}if(cur)out.push(cur);if(out.length>max){out.length=max;out[max-1]=out[max-1].replace(/.{0,1}$/,'…');}return out;}
 const GEN_NAMES=k=>k===0?'Generation of '+firstName(S.focus):k<0?(['Parents','Grandparents','Great-grandparents','2× great-grandparents','3× great-grandparents','4× great-grandparents','5× great-grandparents'][-k-1]||((-k-2)+'× great-grandparents')):(['Children','Grandchildren','Great-grandchildren','2× great-grandchildren'][k-1]||'Descendants');
 // family branches to print: the descendants of each grandparent and great-grandparent couple
 export function branchOptions(){const F=S.focus;if(!F)return[];const A=ancMap(F);const seen=new Set();const out=[];
@@ -510,7 +515,7 @@ export function printTree(mode,size,famName,paper,opts){const big=paper==='tablo
     const tier=S.colorBy==='relation'&&r.tier?TIER_PRINT[r.tier]:null;const inlaw=n.id!==F&&!r.tier;
     let fill=inlaw?'#FFFFFF':'#FFFFFF',stroke='#D9C6A8',relc='#86602F';
     if(tier){fill=tier[0];stroke=tier[1];relc=tier[2];}else if(S.colorBy==='line'&&ci&&ci.kind!=='married'){stroke=LC[ci.line]||stroke;}
-    const nm=wrap2(cardName(p),25),ds=cardDates(p);let y=n.y+15;const t=[];
+    const nm=wrapN(cardName(p),25,3),ds=cardDates(p);let y=n.y+15;const t=[];
     if(showRel&&r.l){t.push(`<text x="${n.x+9}" y="${y}" font-size="7.5" letter-spacing=".6" fill="${relc}" font-weight="600">${escX(r.l.toUpperCase())}</text>`);y+=12;}
     for(const s of nm){t.push(`<text x="${n.x+9}" y="${y}" font-family="Literata,Georgia,serif" font-size="11" fill="${inlaw?'#5d564e':'#24211D'}">${escX(s)}</text>`);y+=12.5;}
     if(p.aka&&y<n.y+CH-14){t.push(`<text x="${n.x+9}" y="${y}" font-size="8.5" font-style="italic" fill="#756D63">aka ${escX(p.aka)}</text>`);y+=10.5;}
@@ -765,7 +770,7 @@ function renderPanel(){const panel=$('panel');panel.replaceChildren();
   if(S.editing)return renderEdit(panel,p);
   const r=AF?rel(id):{l:''};
   panel.append(h('div',{class:'p-head'},h('div',{class:'p-rel',text:id===S.focus?'Centered here':r.l+' of '+firstName(S.focus)}),
-    h('h2',{text:p.name}),(p.maiden||p.nick||p.aka)?h('div',{class:'p-sub',text:[p.maiden&&('born '+p.maiden),p.nick&&('goes by “'+p.nick+'”'),p.aka&&('also known as '+p.aka)].filter(Boolean).join(' · ')}):null));
+    h('h2',{text:p.name}),(p.maiden||p.nick||p.aka)?h('div',{class:'p-sub',text:[maidenOf(p)&&('born '+p.maiden),p.nick&&('goes by “'+p.nick+'”'),p.aka&&('also known as '+p.aka)].filter(Boolean).join(' · ')}):null));
   const acts=h('div',{class:'p-actions'});
   if(id!==S.focus)acts.append(h('button',{class:'btn primary',onclick:()=>setFocus(id),text:'Center tree on '+firstName(id)}));
   if(mode()!=='view'&&!p._masked)acts.append(h('button',{class:'btn',onclick:()=>{S.editing={type:'person'};renderPanel();},text:mode()==='edit'?'Edit details':'Suggest a correction'}));
