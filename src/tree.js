@@ -126,6 +126,11 @@ function byBirth(a,b){const ya=+yearOf(P(a)?.born)||9999,yb=+yearOf(P(b)?.born)|
 function unionsOf(id){return [...S.unions.values()].filter(u=>u.a===id||u.b===id).sort((x,y)=>(x.order||0)-(y.order||0));}
 const other=(u,id)=>u.a===id?u.b:u.a;
 function spousesOf(id){return unionsOf(id).map(u=>other(u,id)).filter(x=>S.people.has(x));}
+// a former husband or wife someone chose to tuck away: kept off the tree unless opened, still listed in details
+function isExU(u){return !!(u&&['divorced','ended'].includes(u.status));}
+function hiddenEx(a,b){const u=unionsOf(a).find(u=>other(u,a)===b);return !!(u&&u.hidden&&isExU(u));}
+// someone whose every marriage in the tree is a hidden former one, and who has no parents in the tree
+function onlyHiddenEx(id){const us=unionsOf(id).filter(u=>S.people.has(other(u,id)));return us.length>0&&us.every(u=>u.hidden&&isExU(u))&&!parentsOf(id).some(p=>S.people.has(p));}
 function siblingsOf(id){const ps=parentsOf(id);if(!ps.length)return[];const s=new Set();for(const p of ps)for(const c of childrenOf(p))if(c!==id)s.add(c);return [...s].sort(byBirth);}
 function ancMap(id){const m=new Map([[id,0]]);const q=[id];while(q.length){const c=q.shift();for(const p of parentsOf(c))if(!m.has(p)){m.set(p,m.get(c)+1);q.push(p);}}return m;}
 const G=(id,m,f,n)=>{const g=P(id)?.g;return g==='m'?m:g==='f'?f:n;};
@@ -190,7 +195,7 @@ function layout(F){const{G,anc,side}=growInfo(F);
   // Former spouses with no children together wait behind a "+N former spouses" button (spx:<id> opens them).
   const allPartners=id=>spousesOf(id).filter(x=>P(x)&&!line.has(x));const moreSp=new Map();
   const ordOf=(id,q)=>unionsOf(id).find(u=>other(u,id)===q)?.order||0;
-  const keeps=(id,q)=>!exOf(id,q)||childrenOf(id).some(k=>parentsOf(k).includes(q));
+  const keeps=(id,q)=>!hiddenEx(id,q)&&(!exOf(id,q)||childrenOf(id).some(k=>parentsOf(k).includes(q)));
   const partners=id=>{const ps=allPartners(id).sort((a,b)=>ordOf(id,b)-ordOf(id,a));const shown=ps.filter(q=>keeps(id,q)),hid=ps.filter(q=>!keeps(id,q));
     if(!hid.length)return ps;if(G('spx:'+id)){moreSp.set(id,{open:true,n:hid.length});return ps;}
     moreSp.set(id,{open:false,n:hid.length,anchor:shown[shown.length-1]||null});return shown;};
@@ -331,13 +336,13 @@ function foldPlan(){const NEAR=new Set(['direct','near','c1']);const T=new Map([
   ch=true;while(ch){ch=false;for(const id of S.people.keys()){if(hidden.has(id)||folded.has(id))continue;const sp=spousesOf(id);
     if(!sp.length||!sp.every(x=>hidden.has(x)))continue;if(parentsOf(id).some(p=>!hidden.has(p))||childrenOf(id).some(k=>!hidden.has(k)))continue;hidden.add(id);ch=true;}}
   return{folded:[...folded].map(([id,d])=>({id,n:[...d].filter(x=>hidden.has(x)).length})).filter(f=>f.n>0),open:[...cand.keys()].filter(id=>S.unfold.has(id)),hidden};}
-function layoutWhole(F,noFold){const g=genMap();const home=P(CTX?.myPersonId)?CTX.myPersonId:F;const FP=noFold?{folded:[],open:[],hidden:new Set()}:foldPlan();const vis=id=>!FP.hidden.has(id);
+function layoutWhole(F,noFold){const g=genMap();const home=P(CTX?.myPersonId)?CTX.myPersonId:F;const FP=noFold?{folded:[],open:[],hidden:new Set()}:foldPlan();const vis=id=>!FP.hidden.has(id)&&!onlyHiddenEx(id);
   const anc=[...ancMap(home).keys()].filter(a=>P(a)&&!parentsOf(a).length);
   const roots=[...new Set([...anc.sort((a,b)=>g.get(a)-g.get(b)),
     ...[...S.people.keys()].filter(i=>!parentsOf(i).filter(vis).length).sort((a,b)=>g.get(a)-g.get(b)||byBirth(a,b)),...S.people.keys()])].filter(vis);
   const ord=(id,s)=>unionsOf(id).find(u=>other(u,id)===s)?.order||0;
   const R=tidyH(roots,
-    (id,placed)=>[id,...spousesOf(id).filter(s=>s!==id&&vis(s)&&!placed.has(s)).sort((a,b)=>ord(id,a)-ord(id,b))].filter((x,i,a)=>a.indexOf(x)===i),
+    (id,placed)=>[id,...spousesOf(id).filter(s=>s!==id&&vis(s)&&!hiddenEx(id,s)&&!placed.has(s)).sort((a,b)=>ord(id,a)-ord(id,b))].filter((x,i,a)=>a.indexOf(x)===i),
     blk=>kidsByMarriage(blk).filter(vis),
     id=>g.get(id));
   const out=finishH(R,id=>g.get(id),c=>c);out.fold=FP;return out;}
@@ -357,14 +362,14 @@ function branchSet(F,side,n){const inc=new Set([F]);
   for(const r of roots)for(const[a,d]of ancMap(r)){const g=d+1;inc.add(a);
     if(g===1&&n===0)for(const s of childrenOf(a))inc.add(s);
     else if(g<=n+1)addDesc(a);}
-  for(const id of[...inc])for(const s of spousesOf(id))if(P(s))inc.add(s);
+  for(const id of[...inc])for(const s of spousesOf(id))if(P(s)&&!(hiddenEx(id,s)&&onlyHiddenEx(s)))inc.add(s);
   return inc;}
 function layoutBranch(F,side=S.side,n=S.cousins){const inc=branchSet(F,side,n);const g=genMap();
   const isRoot=i=>!parentsOf(i).some(p=>inc.has(p));
   const anc=[...ancMap(F).keys()].filter(a=>inc.has(a)&&isRoot(a)).sort((a,b)=>g.get(a)-g.get(b));
   const roots=[...new Set([...anc,...[...inc].filter(isRoot).sort((a,b)=>g.get(a)-g.get(b)||byBirth(a,b)),...inc])];
   const ord=(id,s)=>unionsOf(id).find(u=>other(u,id)===s)?.order||0;
-  const R=tidyH(roots,(id,placed)=>[id,...spousesOf(id).filter(s=>s!==id&&inc.has(s)&&!placed.has(s)&&isRoot(s)).sort((a,b)=>ord(id,a)-ord(id,b))],
+  const R=tidyH(roots,(id,placed)=>[id,...spousesOf(id).filter(s=>s!==id&&inc.has(s)&&!hiddenEx(id,s)&&!placed.has(s)&&isRoot(s)).sort((a,b)=>ord(id,a)-ord(id,b))],
     blk=>kidsByMarriage(blk).filter(k=>inc.has(k)),id=>g.get(id));
   return finishH(R,id=>g.get(id),c=>c);}
 const COUSIN_LABEL={0:'Direct line and siblings',1:'Up to first cousins',2:'Up to second cousins',3:'Up to third cousins',4:'Up to fourth cousins',9:'Everyone on this side'};
@@ -761,7 +766,7 @@ function slug(s){return (String(s).toLowerCase().normalize('NFKD').replace(/[^a-
 function describe(op){const n=nameOf(op.id||op.personId);
   switch(op.kind){case'updatePerson':return'Update '+n+': '+Object.entries(op.data).map(([k,v])=>FIELD_LABEL[k]+' → '+(Array.isArray(v)?(v.map(jobLine).join('; ')||'(none)'):(v&&typeof v==='object')?locStr(v):v===true?'yes':v===false?'no':v||'(blank)')).join('; ');
   case'createPerson':return'Add '+op.data.name+' as '+op.relWord+' of '+nameOf(op.relTo);
-  case'updateUnion':return'Update marriage '+nameOf(S.unions.get(op.id)?.a)+' & '+nameOf(S.unions.get(op.id)?.b)+': '+Object.entries(op.data).map(([k,v])=>k+' → '+(v||'(blank)')).join('; ');
+  case'updateUnion':return'Update marriage '+nameOf(S.unions.get(op.id)?.a)+' & '+nameOf(S.unions.get(op.id)?.b)+': '+Object.entries(op.data).map(([k,v])=>k==='hidden'?(v?'hide from tree':'show on tree'):k+' → '+(v||'(blank)')).join('; ');
   case'addDoc':return'Add document to '+n+': '+op.doc.title;
   case'setPhoto':return'Add '+op.slot+' photo of '+n;
   case'addPhoto':return'Add photo of '+n+(op.photo.milestone?' ('+op.photo.milestone+')':'')+(photoAge(P(op.personId)||{},op.photo)?' at about age '+photoAge(P(op.personId)||{},op.photo):'');
@@ -797,7 +802,7 @@ async function apply(op){const db=S.db;
 }
 
 /* ---------- panel ---------- */
-const FIELD_LABEL={lastNameWhy:'Why the last name differs',lastNameYear:'Year the name changed',adoptedBy:'Adopted',showAdopted:'Mention adoption in details',maiden:'Birth last name',aka:'Also known as',showNick:'Show nickname on tree',first:'First name',middle:'Middle name',last:'Last name',bornPlace:'Birthplace',diedPlace:'Place of death',buriedPlace:'Cemetery location',residence:'Lives in',jobs:'Work history',hsSchool:'High school',hsYear:'Graduated',colSchool:'College',colDegree:'Degree',colYear:'Graduated',gradSchool:'Graduate school',gradDegree:'Degree',gradYear:'Graduated',eduOther:'Other education',occupation:'Occupation',education:'Education & degrees',name:'Name',g:'Gender',maiden:'Birth surname',nick:'Nickname',born:'Born',bornPlace:'Birthplace',bornHospital:'Birth hospital',died:'Died',diedPlace:'Place of death',buried:'Buried',deceased:'Deceased',notes:'Notes'};
+const FIELD_LABEL={lastNameWhy:'Why the last name differs',lastNameYear:'Year the name changed',adoptedBy:'Adopted',showAdopted:'Mention adoption in details',maiden:'Birth last name',aka:'Also known as',formerNames:'Former names',showNick:'Show nickname on tree',first:'First name',middle:'Middle name',last:'Last name',bornPlace:'Birthplace',diedPlace:'Place of death',buriedPlace:'Cemetery location',residence:'Lives in',jobs:'Work history',hsSchool:'High school',hsYear:'Graduated',colSchool:'College',colDegree:'Degree',colYear:'Graduated',gradSchool:'Graduate school',gradDegree:'Degree',gradYear:'Graduated',eduOther:'Other education',occupation:'Occupation',education:'Education & degrees',name:'Name',g:'Gender',maiden:'Birth surname',nick:'Nickname',born:'Born',bornPlace:'Birthplace',bornHospital:'Birth hospital',died:'Died',diedPlace:'Place of death',buried:'Buried',deceased:'Deceased',notes:'Notes'};
 function setTab(t){S.tab=t;['person','rel','review'].forEach(x=>$('tab-'+x).setAttribute('aria-selected',String(x===t)));renderPanel();}
 $('tab-person').onclick=()=>setTab('person');$('tab-rel').onclick=()=>setTab('rel');$('tab-review').onclick=()=>setTab('review');
 $('closeSheet').onclick=()=>closeSheet();
@@ -812,7 +817,7 @@ function renderPanel(){const panel=$('panel');panel.replaceChildren();
   if(S.editing)return renderEdit(panel,p);
   const r=AF?rel(id):{l:''};
   panel.append(h('div',{class:'p-head'},h('div',{class:'p-rel',text:id===S.focus?'Centered here':r.l+' of '+firstName(S.focus)}),
-    h('h2',{text:p.name}),(p.maiden||p.nick||p.aka||adoptionNote(p))?h('div',{class:'p-sub',text:[lastNameNote(p),adoptionNote(p),p.nick&&('goes by “'+p.nick+'”'),p.aka&&('also known as '+p.aka)].filter(Boolean).join(' · ')}):null));
+    h('h2',{text:p.name}),(p.maiden||p.nick||p.aka||p.formerNames||adoptionNote(p))?h('div',{class:'p-sub',text:[lastNameNote(p),p.formerNames&&('formerly '+p.formerNames),adoptionNote(p),p.nick&&('goes by “'+p.nick+'”'),p.aka&&('also known as '+p.aka)].filter(Boolean).join(' · ')}):null));
   const acts=h('div',{class:'p-actions'});
   if(id!==S.focus)acts.append(h('button',{class:'btn primary',onclick:()=>setFocus(id),text:'Center tree on '+firstName(id)}));
   if(mode()!=='view'&&!p._masked)acts.append(h('button',{class:'btn',onclick:()=>{S.editing={type:'person'};renderPanel();},text:mode()==='edit'?'Edit details':'Suggest a correction'}));
@@ -842,7 +847,13 @@ function renderPanel(){const panel=$('panel');panel.replaceChildren();
     for(const u of us){const o=other(u,id);const st={married:'Married',divorced:'Divorced',widowed:'Widowed',ended:'Ended'}[u.status]||'Married';
       const box=h('div',{class:'marr'},h('div',{class:'who'},h('button',{onclick:()=>select(o),text:nameOf(o)})),
         h('div',{class:'p-sub',text:st+' · married '+(u.married||'?')+(u.status==='divorced'||u.divorced?' · divorced '+(u.divorced||'?'):'')}));
-      if(mode()!=='view')box.append(h('div',null,h('button',{class:'btn small',onclick:()=>{S.editing={type:'union',id:u.id};renderPanel();},text:mode()==='edit'?'Edit dates':'Suggest dates'})));
+      if(u.hidden&&isExU(u))box.append(h('div',{class:'p-sub hid-note',text:'Hidden from the tree'}));
+      const acts=h('div',{class:'marr-acts'});
+      if(mode()!=='view')acts.append(h('button',{class:'btn small',onclick:()=>{S.editing={type:'union',id:u.id};renderPanel();},text:mode()==='edit'?'Edit dates':'Suggest dates'}));
+      if(mode()==='edit'&&isExU(u))acts.append(h('button',{class:'btn small ghost',onclick:()=>{commit({kind:'updateUnion',id:u.id,data:{hidden:!u.hidden}});},
+        title:u.hidden?'Show '+firstName(o)+' beside '+firstName(id)+' on the tree again':'Keep '+firstName(o)+' off the tree. Still listed here, and behind “+ former spouse” on the tree.',
+        text:u.hidden?'Show on tree':'Hide from tree'}));
+      if(acts.childNodes.length)box.append(acts);
       sec.append(box);}
     panel.append(sec);}
   // family chips
@@ -1047,9 +1058,13 @@ function renderEdit(panel,p){const ed=S.editing;const sugg=mode()==='suggest';
       h('input',{id:'f-nick',value:src.nick||'',autocomplete:'off',placeholder:'e.g. Bud','aria-label':'Nickname'}),
       h('label',{class:'check'},h('input',{type:'checkbox',id:'f-shownick',checked:src.showNick!==false}),'Show the nickname on the tree')),
     (!isNew&&!src.first&&!src.last)?h('p',{class:'q',style:'margin:0;font-size:12px',text:'Currently listed as “'+(src.name||'')+'”. Fill in the name fields to replace it.'}):null,
-    h('div',{class:'row'},h('label',null,'Gender',h('select',{id:'f-g'},[['','Not set'],['f','Female'],['m','Male']].map(([v,t])=>h('option',{value:v,selected:(src.g||'')===v},t)))),inp('maiden','Birth last name, if different')),
+    h('div',{class:'row'},h('label',null,'Gender',h('select',{id:'f-g'},[['','Not set'],['f','Female'],['m','Male']].map(([v,t])=>h('option',{value:v,selected:(src.g||'')===v},t)))),h('span')),
+    h('fieldset',{class:'edu'},h('legend',{text:'Maiden and former names'}),
+      h('label',null,'Maiden name or birth last name',h('input',{id:'f-maiden',value:src.maiden||'',autocomplete:'off',placeholder:'e.g. Turner'})),
     h('div',{class:'row'},h('label',null,'Why the last name differs',h('select',{id:'f-lastNameWhy'},[['','Not set'],['marriage','Marriage (maiden name)'],['changed','Changed their name'],['other','Other']].map(([v,t])=>h('option',{value:v,selected:(src.lastNameWhy||'')===v},t)))),
       h('label',null,'Year it changed, if known',h('input',{id:'f-lastNameYear',value:src.lastNameYear||'',inputmode:'numeric',maxlength:'4',autocomplete:'off',placeholder:'e.g. 1946'}))),
+      h('label',null,'Former names',h('input',{id:'f-formerNames',value:src.formerNames||'',autocomplete:'off',placeholder:'Earlier married or changed names, e.g. Leemor Banuelos'})),
+      h('p',{class:'q',style:'margin:0;font-size:12px',text:'The maiden name shows on the tree in parentheses. Former names show in the details and can be searched.'})),
     h('fieldset',{class:'edu'},h('legend',{text:'Adoption'}),
       h('label',{class:'check'},h('input',{type:'checkbox',id:'f-adopted',checked:!!(src.adoptedBy&&src.adoptedBy.length),onchange:e=>{$('f-adoptbox').hidden=!e.target.checked;}}),'Adopted by their parents on this tree'),
       h('div',{id:'f-adoptbox',hidden:!(src.adoptedBy&&src.adoptedBy.length)},
@@ -1071,7 +1086,7 @@ function renderEdit(panel,p){const ed=S.editing;const sugg=mode()==='suggest';
     ...extra,
     h('button',{class:'btn primary',type:'submit',text:sugg?'Send for review':'Save'}));
   f.onsubmit=async e=>{e.preventDefault();const data={};
-    for(const k of['first','middle','last','aka','g','maiden','nick','born','bornHospital','hsSchool','hsYear','colSchool','colDegree','colYear','gradSchool','gradDegree','gradYear','eduOther','died','buried','notes']){const v=$('f-'+k).value.trim();if(isNew?v:v!==(src[k]||''))data[k]=v;}
+    for(const k of['first','middle','last','aka','formerNames','g','maiden','nick','born','bornHospital','hsSchool','hsYear','colSchool','colDegree','colYear','gradSchool','gradDegree','gradYear','eduOther','died','buried','notes']){const v=$('f-'+k).value.trim();if(isNew?v:v!==(src[k]||''))data[k]=v;}
     for(const k of['bornPlace','residence','diedPlace','buriedPlace']){const v=readLoc(k);if(isNew?v:!sameLoc(v,src[k]||''))data[k]=v;}
     const jobs=[...jobList.querySelectorAll('.job')].map(r=>({company:r.querySelector('.j-company').value.trim(),role:r.querySelector('.j-role').value.trim(),from:r.querySelector('.j-from').value.trim(),to:r.querySelector('.j-to').value.trim()})).filter(j=>j.company||j.role).map(j=>Object.fromEntries(Object.entries(j).filter(([,v])=>v)));
     {const sn=$('f-shownick').checked;if(isNew?!sn:sn!==(src.showNick!==false))data.showNick=sn;}
@@ -1119,7 +1134,7 @@ async function download(d){try{const r=await fetch(await CTX.urlAsync(d.assetId)
 
 /* ---------- search, zoom, pan ---------- */
 $('q').addEventListener('input',()=>{const q=$('q').value.trim().toLowerCase();const box=$('results');if(!q){box.hidden=true;return;}
-  const hits=[...S.people.values()].filter(p=>[p.name,p.maiden,p.nick].some(v=>v&&v.toLowerCase().includes(q))).slice(0,12);
+  const hits=[...S.people.values()].filter(p=>[p.name,p.maiden,p.nick,p.aka,p.formerNames].some(v=>v&&v.toLowerCase().includes(q))).slice(0,12);
   box.replaceChildren(...(hits.length?hits.map(p=>h('button',{onclick:()=>{box.hidden=true;$('q').value='';setFocus(p.id);}},p.name,h('small',{text:(AF?rel(p.id).l+' · ':'')+lifespan(p)}))):[h('div',{class:'q',style:'padding:8px 10px',text:'No one by that name yet'})]));box.hidden=false;});
 document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('results').hidden=true;});
 $('zoomIn').onclick=()=>{S.scale=Math.min(1.6,S.scale+0.15);applyScale();};

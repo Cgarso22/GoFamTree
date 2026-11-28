@@ -522,3 +522,5 @@ form.edit .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-s
 #stage>#crumbWrap,#stage>#scaler{grid-area:1/1}
 #stage>#crumbWrap{align-self:start;justify-self:start}
 #scaler{margin:auto}
+.marr-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.hid-note{font-style:italic;opacity:.75}
