@@ -516,3 +516,9 @@ form.edit .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-s
 .card.stacked{box-shadow:5px 5px 0 -1px var(--surface),5px 5px 0 0 var(--wood-line),10px 10px 0 -1px var(--surface),10px 10px 0 0 var(--line)!important}
 .xlink.spx{transform:translate(-50%,-50%);z-index:5;border-style:dashed}
 .xlink.spx.open{border-style:solid;color:var(--muted);font-weight:500}
+
+/* when the tree is smaller than the screen it sits in the middle; when larger it scrolls from the edge as usual */
+#stage{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#stage>#crumbWrap,#stage>#scaler{grid-area:1/1}
+#stage>#crumbWrap{align-self:start;justify-self:start}
+#scaler{margin:auto}

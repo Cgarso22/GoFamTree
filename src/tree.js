@@ -751,7 +751,7 @@ function syncPanel(){const open=!$('aside').classList.contains('closed');documen
 function centerOn(id){if(!L||!id)return;const n=L.nodes.get(id);if(!n)return;const st=$('stage');
   requestAnimationFrame(()=>st.scrollTo({left:(n.x+CW/2)*S.scale-st.clientWidth/2,top:(n.y+CH/2)*S.scale-st.clientHeight/2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));}
 function openSheet(){const was=$('aside').classList.contains('closed');$('aside').classList.remove('closed');if(innerWidth>820){try{localStorage.setItem('gft-panel','1');}catch(e){}if(was)centerOn(S.sel||S.focus);}syncPanel();}
-function closeSheet(){$('aside').classList.add('closed');$('aside').classList.remove('full');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}centerOn(S.sel||S.focus);}syncPanel();}
+function closeSheet(){$('aside').classList.add('closed');$('aside').classList.remove('full');if(innerWidth>820){try{localStorage.setItem('gft-panel','0');}catch(e){}}syncPanel();centerOn(S.sel||S.focus);}
 function togglePanel(){if($('aside').classList.contains('closed')){renderPanel();openSheet();}else closeSheet();}
 window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&id!==S.focus&&P(id))setFocus(id,true);});
 
